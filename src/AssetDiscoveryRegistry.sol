@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+
+interface IIsolatedMarket {
+    function eligibleAsset() external view returns (address);
+    function canonicalStablecoin() external view returns (address);
+    function oracle() external view returns (address);
+    function eligibleAssetApproved() external view returns (bool);
+}
+
+/// @notice On-chain record of off-chain Asset Discovery and governed eligibility.
+/// Discovery metadata is informational; only an approved and activated record is
+/// an Eligible Asset with an Isolated Market.
+contract AssetDiscoveryRegistry {
+    enum AssetStatus {
+        Unknown,
+        Discovered,
+        PendingReview,
+        Approved,
+        Active,
+        Revoked,
+        Impaired
+    }
+
+    struct DiscoveryRecord {
+        bytes32 discoveryId;
+        address asset;
+        string symbol;
+        string name;
+        string metadataUri;
+        uint256 discoveredAt;
+    }
+
+    address public immutable riskGovernance;
+    uint256 public immutable governanceDelay;
+    mapping(bytes32 => DiscoveryRecord) public discoveryRecords;
+    mapping(address => bytes32) public discoveryIdOf;
+    mapping(address => AssetStatus) public assetStatus;
+    mapping(address => address) public oracleOf;
+    mapping(address => address) public marketOf;
+    mapping(address => AssetStatus) public marketStatus;
+
+    event AssetDiscovered(
+        bytes32 indexed discoveryId,
+        address indexed asset,
+        string symbol,
+        string name,
+        string metadataUri
+    );
+    event AssetReviewStatusChanged(address indexed asset, AssetStatus indexed status);
+    event EligibleAssetApproved(address indexed asset, address indexed oracle);
+    event MarketActivated(address indexed asset, address indexed market);
+    event EligibleAssetRevoked(address indexed asset, bytes32 indexed reason);
+
+    error InvalidDiscovery();
+    error DuplicateDiscovery();
+    error UnknownAsset();
+    error InvalidStatus();
+    error InvalidMarket();
+    error DuplicateMarket();
+    error NotRiskGovernance();
+
+    constructor(uint256 governanceDelay_) {
+        riskGovernance = msg.sender;
+        governanceDelay = governanceDelay_;
+    }
+
+    modifier onlyRiskGovernance() {
+        if (msg.sender != riskGovernance) revert NotRiskGovernance();
+        _;
+    }
+
+    /// @notice Import an Asset Discovery candidate. This never approves collateral.
+    function recordDiscovery(
+        bytes32 discoveryId,
+        address asset,
+        string calldata symbol,
+        string calldata name,
+        string calldata metadataUri
+    ) external {
+        if (discoveryId == bytes32(0) || asset == address(0) || bytes(symbol).length == 0) {
+            revert InvalidDiscovery();
+        }
+        if (discoveryRecords[discoveryId].asset != address(0) || discoveryIdOf[asset] != bytes32(0)) {
+            revert DuplicateDiscovery();
+        }
+        (bool metadataCallSucceeded, bytes memory metadataResult) =
+            asset.staticcall(abi.encodeWithSelector(IERC20Metadata.decimals.selector));
+        if (!metadataCallSucceeded || metadataResult.length < 32 || abi.decode(metadataResult, (uint8)) > 36) {
+            revert InvalidDiscovery();
+        }
+        discoveryRecords[discoveryId] = DiscoveryRecord(
+            discoveryId,
+            asset,
+            symbol,
+            name,
+            metadataUri,
+            block.timestamp
+        );
+        discoveryIdOf[asset] = discoveryId;
+        assetStatus[asset] = AssetStatus.Discovered;
+        emit AssetDiscovered(discoveryId, asset, symbol, name, metadataUri);
+    }
+
+    function setReviewStatus(address asset, AssetStatus status) external onlyRiskGovernance {
+        if (discoveryIdOf[asset] == bytes32(0) || status != AssetStatus.PendingReview) {
+            revert InvalidStatus();
+        }
+        if (assetStatus[asset] != AssetStatus.Discovered) revert InvalidStatus();
+        assetStatus[asset] = status;
+        emit AssetReviewStatusChanged(asset, status);
+    }
+
+    /// @notice Governance approval is distinct from discovery and activation.
+    function approveAsset(address asset, address oracle_) external onlyRiskGovernance {
+        if (discoveryIdOf[asset] == bytes32(0)) revert UnknownAsset();
+        if (assetStatus[asset] != AssetStatus.Discovered && assetStatus[asset] != AssetStatus.PendingReview) {
+            revert InvalidStatus();
+        }
+        if (oracle_ == address(0)) revert InvalidMarket();
+        uint8 oracleDecimals = _oracleDecimals(oracle_);
+        if (oracleDecimals > 36) revert InvalidMarket();
+        oracleOf[asset] = oracle_;
+        assetStatus[asset] = AssetStatus.Approved;
+        emit EligibleAssetApproved(asset, oracle_);
+    }
+
+    /// @notice Attach exactly one already-created isolated market to an approval.
+    function activateMarket(address asset, address market) external onlyRiskGovernance {
+        if (assetStatus[asset] != AssetStatus.Approved || market == address(0)) revert InvalidMarket();
+        if (marketOf[asset] != address(0) || marketStatus[market] != AssetStatus.Unknown) {
+            revert DuplicateMarket();
+        }
+        IIsolatedMarket isolatedMarket = IIsolatedMarket(market);
+        if (
+            isolatedMarket.eligibleAsset() != asset ||
+            isolatedMarket.oracle() != oracleOf[asset] ||
+            !isolatedMarket.eligibleAssetApproved()
+        ) {
+            revert InvalidMarket();
+        }
+        marketOf[asset] = market;
+        marketStatus[market] = AssetStatus.Active;
+        assetStatus[asset] = AssetStatus.Active;
+        emit MarketActivated(asset, market);
+    }
+
+    /// @notice Revocation stops new registry-based market access but never
+    /// deletes a market or confiscates existing positions.
+    function revokeAsset(address asset, bytes32 reason) external onlyRiskGovernance {
+        if (assetStatus[asset] != AssetStatus.Active && assetStatus[asset] != AssetStatus.Approved) {
+            revert InvalidStatus();
+        }
+        assetStatus[asset] = AssetStatus.Revoked;
+        if (marketOf[asset] != address(0)) marketStatus[marketOf[asset]] = AssetStatus.Revoked;
+        emit EligibleAssetRevoked(asset, reason);
+    }
+
+    function isEligibleAsset(address asset) public view returns (bool) {
+        return assetStatus[asset] == AssetStatus.Active && marketOf[asset] != address(0);
+    }
+
+    function isEligibleMarket(address market) public view returns (bool) {
+        return marketStatus[market] == AssetStatus.Active;
+    }
+
+    function _oracleDecimals(address oracle_) private view returns (uint8 decimals) {
+        (bool ok, bytes memory result) = oracle_.staticcall(abi.encodeWithSignature("decimals()"));
+        if (!ok || result.length < 32) revert InvalidMarket();
+        decimals = abi.decode(result, (uint8));
+    }
+}

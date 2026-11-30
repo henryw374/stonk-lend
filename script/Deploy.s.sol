@@ -3,6 +3,7 @@ pragma solidity ^0.8.20;
 
 import {Script, console} from "forge-std/Script.sol";
 import {StonkLend} from "../src/StonkLend.sol";
+import {AssetDiscoveryRegistry} from "../src/AssetDiscoveryRegistry.sol";
 import {MockStockToken} from "../src/MockStockToken.sol";
 import {MockUSDC} from "../src/MockUSDC.sol";
 import {MockPriceFeed} from "../src/MockPriceFeed.sol";
@@ -23,6 +24,17 @@ contract Deploy is Script {
         MockStockToken stock = new MockStockToken();
         MockUSDC usdc = new MockUSDC();
         StonkLend lend = new StonkLend(address(stock), address(usdc), address(feed));
+        AssetDiscoveryRegistry registry = new AssetDiscoveryRegistry(2 days);
+        bytes32 discoveryId = keccak256("coinbase:mAAPL");
+        registry.recordDiscovery(
+            discoveryId,
+            address(stock),
+            "mAAPL",
+            "Mock Tokenized AAPL",
+            "testnet://mock-mAAPL"
+        );
+        registry.approveAsset(address(stock), address(feed));
+        registry.activateMarket(address(stock), address(lend));
 
         usdc.mint(msg.sender, 100_000e6);
         usdc.approve(address(lend), 100_000e6);
@@ -34,6 +46,7 @@ contract Deploy is Script {
         console.log("MockStockToken (mAAPL):", address(stock));
         console.log("MockUSDC:", address(usdc));
         console.log("StonkLend:", address(lend));
+        console.log("AssetDiscoveryRegistry:", address(registry));
         console.log("Deployer (owns the mocks):", msg.sender);
     }
 }
