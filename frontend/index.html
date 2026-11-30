@@ -16,8 +16,14 @@
         <h2>Market safety state</h2>
         <p>State: <strong id="m-state">—</strong></p>
         <p>Reason: <strong id="m-reason">—</strong></p>
+        <p>Bad Debt: <strong id="m-bad-debt">—</strong></p>
+        <p>Recovery contribution remaining: <strong id="m-recovery">—</strong></p>
         <p id="m-actions">—</p>
         <button id="btn-recover" type="button" hidden>Recover market (governance)</button>
+        <div class="row">
+          <label>USDC recovery contribution <input id="in-recovery" type="number" min="0" step="any" placeholder="1000" /></label>
+          <button id="btn-recover-bad-debt" type="button">Cover Bad Debt</button>
+        </div>
       </section>
 
       <section>

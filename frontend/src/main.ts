@@ -51,7 +51,7 @@ function hfText(hf: bigint): string {
 }
 
 function governanceState(state: bigint): string {
-  return state === 0n ? "Active" : "Impaired";
+  return ["Active", "Impaired", "Recovery"][Number(state)] ?? "Unknown";
 }
 
 function impairmentText(reason: bigint): string {
@@ -82,7 +82,7 @@ async function load() {
     client.readContract({ address, abi: abi as never, functionName: functionName as never, args: args as never }) as Promise<T>;
 
   faucetSection.hidden = false;
-  const [marketStatus, paused, governance, delay, pendingLtv, maxLtv, threshold, annualRate, governanceReason] = await Promise.all([
+  const [marketStatus, paused, governance, delay, pendingLtv, maxLtv, threshold, annualRate, governanceReason, badDebt, recoveryStatus] = await Promise.all([
     read<[bigint, bigint, boolean, boolean]>(lendAddress, stonkLendAbi, "getMarketStatus"),
     read<boolean>(stockAddress, mockStockAbi, "paused"),
     read<Address>(lendAddress, stonkLendAbi, "riskGovernance"),
@@ -92,6 +92,8 @@ async function load() {
     read<bigint>(lendAddress, stonkLendAbi, "liquidationThresholdBps"),
     read<bigint>(lendAddress, stonkLendAbi, "annualInterestBps"),
     read<`0x${string}`>(lendAddress, stonkLendAbi, "governanceImpairmentReason"),
+    read<bigint>(lendAddress, stonkLendAbi, "badDebt"),
+    read<[bigint, bigint, bigint]>(lendAddress, stonkLendAbi, "badDebtRecoveryStatus"),
   ]);
   const [state, reason, oracleHealthy, transfersLive] = marketStatus;
   const marketStateEl = document.getElementById("market-state")!;
@@ -114,15 +116,20 @@ async function load() {
     set("a-market", lendAddress);
   }
   marketStateEl.classList.toggle("warn", impaired);
-  set("m-state", governanceState(impaired ? 1n : state));
+  set("m-state", governanceState(state));
   set("m-reason", impairmentText(reason));
+  set("m-bad-debt", usd6(badDebt));
+  set("m-recovery", usd6(recoveryStatus[0]));
   set(
     "m-actions",
-    impaired
-      ? "Borrowing, deposits, and withdrawals are blocked while this market is impaired. Repay remains available; governance can recover after safety conditions are restored."
+    state === 2n
+      ? "This market is in Bad Debt recovery. New exposure is blocked; Liquidity Providers may withdraw available cash and anyone may contribute bounded USDC recovery."
+      : impaired
+        ? "Borrowing, deposits, and withdrawals are blocked while this market is impaired. Repay remains available; governance can recover after safety conditions are restored."
       : "Deposits, borrowing, repayment, and safe withdrawals are available.",
   );
-  (document.getElementById("btn-recover") as HTMLButtonElement).hidden = !impaired;
+  (document.getElementById("btn-recover") as HTMLButtonElement).hidden = state !== 1n;
+  (document.getElementById("btn-recover-bad-debt") as HTMLButtonElement).hidden = badDebt === 0n;
   const price = await read<bigint>(lendAddress, stonkLendAbi, "price").catch(() => 0n);
   set("m-stock", "mAAPL — Mock Tokenized AAPL");
   set("m-price", price === 0n ? "Unavailable while impaired" : `$${formatUnits(price, 8)}`);
@@ -140,7 +147,7 @@ async function load() {
   if (!withdrawTokenInput.value) withdrawTokenInput.value = stockAddress;
   document.getElementById("paused")!.hidden = !paused;
   set("g-authority", governance);
-  set("g-state", governanceState(impaired ? 1n : state));
+  set("g-state", governanceState(state));
   set(
     "g-reason",
     reason === 0n
@@ -348,6 +355,11 @@ bind("btn-withdraw", async () => {
 });
 bind("btn-recover", async () => {
   await writeLend("recoverMarket", []);
+});
+bind("btn-recover-bad-debt", async () => {
+  const amt = amount("in-recovery", 6);
+  await ensureAllowance(usdcAddress!, amt);
+  await writeLend("recoverBadDebt", [amt]);
 });
 bind("btn-start-auction", async () => {
   const borrowerInput = (document.getElementById("in-auction-borrower") as HTMLInputElement).value;

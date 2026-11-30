@@ -52,7 +52,8 @@ contract StonkLend is Ownable, ReentrancyGuard {
 
     enum MarketState {
         Active,
-        Impaired
+        Impaired,
+        Recovery
     }
 
     enum RiskParameter {
@@ -118,6 +119,9 @@ contract StonkLend is Ownable, ReentrancyGuard {
     uint256 public lastMarketAccrual;
     uint256 public lastUtilizationBps;
     uint256 public lastRateBps;
+    uint256 public badDebt;
+    uint256 public totalBadDebtRecorded;
+    uint256 public totalBadDebtRecovered;
 
     struct RateSnapshot {
         uint256 utilizationBps;
@@ -165,6 +169,13 @@ contract StonkLend is Ownable, ReentrancyGuard {
         uint256 payment
     );
     event AuctionExpired(uint256 indexed auctionId, address indexed borrower);
+    event BadDebtRecorded(
+        uint256 indexed auctionId,
+        address indexed borrower,
+        uint256 amount,
+        uint256 collateralRemaining
+    );
+    event BadDebtRecovered(address indexed payer, uint256 amount, uint256 remaining);
 
     error ZeroAmount();
     error ExceedsMaxLTV();
@@ -188,6 +199,8 @@ contract StonkLend is Ownable, ReentrancyGuard {
     error InvalidAuctionAmount();
     error AuctionBoundsExceeded();
     error AuctionSettlementBlocked();
+    error BadDebtRecoveryExceeded();
+    error NoBadDebtToRecover();
 
     constructor(address asset, address stablecoin, address feed) Ownable(msg.sender) {
         if (asset == address(0) || stablecoin == address(0) || feed == address(0) || asset == stablecoin) {
@@ -237,6 +250,8 @@ contract StonkLend is Ownable, ReentrancyGuard {
 
     function _supply(address provider, uint256 amount) internal {
         if (amount == 0) revert ZeroAmount();
+        _syncImpairment();
+        _requireActive();
         _accrueMarket();
         uint256 assets = totalAssets();
         uint256 shares = totalShares == 0 ? amount : (amount * totalShares) / assets;
@@ -275,6 +290,36 @@ contract StonkLend is Ownable, ReentrancyGuard {
 
     function cashLiquidity() public view returns (uint256) {
         return canonicalStablecoin.balanceOf(address(this));
+    }
+
+    function badDebtRecoveryStatus()
+        external
+        view
+        returns (uint256 outstanding, uint256 recovered, MarketState state)
+    {
+        return (badDebt, totalBadDebtRecovered, marketState);
+    }
+
+    /// @notice Add canonical stablecoin to cover market-local bad debt.
+    /// Recovery is capped at the recorded deficit and never touches borrower
+    /// collateral or another market's accounting.
+    function recoverBadDebt(uint256 amount) external nonReentrant {
+        if (amount == 0) revert ZeroAmount();
+        if (badDebt == 0) revert NoBadDebtToRecover();
+        if (amount > badDebt) revert BadDebtRecoveryExceeded();
+        canonicalStablecoin.safeTransferFrom(msg.sender, address(this), amount);
+        badDebt -= amount;
+        totalBadDebtRecovered += amount;
+        emit BadDebtRecovered(msg.sender, amount, badDebt);
+        if (badDebt == 0 && _detectedImpairment() == ImpairmentReason.None) {
+            if (marketState != MarketState.Active) {
+                marketState = MarketState.Active;
+                impairmentReason = ImpairmentReason.None;
+                governanceImpairmentReason = bytes32(0);
+                emit MarketStateChanged(MarketState.Active);
+                emit MarketImpairmentChanged(MarketState.Active, ImpairmentReason.None);
+            }
+        }
     }
 
     function totalAssets() public view returns (uint256) {
@@ -592,6 +637,10 @@ contract StonkLend is Ownable, ReentrancyGuard {
         canonicalStablecoin.safeTransferFrom(msg.sender, address(this), payment);
         eligibleAsset.safeTransfer(msg.sender, collateralAmount);
 
+        if (auction.collateralRemaining == 0 && auction.debtRemaining > 0) {
+            _recordBadDebt(auctionId, auction.borrower, auction.debtRemaining, auction.collateralRemaining);
+            auction.debtRemaining = 0;
+        }
         if (auction.debtRemaining == 0 || auction.collateralRemaining == 0 || healthFactor(auction.borrower) >= HEALTH_FACTOR_SCALE) {
             auction.active = false;
             activeAuctionId[auction.borrower] = 0;
@@ -604,6 +653,13 @@ contract StonkLend is Ownable, ReentrancyGuard {
         if (auction.borrower == address(0)) revert AuctionNotFound();
         if (!auction.active) revert AuctionNotActive();
         if (block.timestamp < auction.endTime) revert TimelockNotExpired();
+        _accrueMarket();
+        _accrue(auction.borrower);
+        uint256 residualDebt = debtWithInterest(auction.borrower);
+        if (residualDebt > 0) {
+            _recordBadDebt(auctionId, auction.borrower, residualDebt, auction.collateralRemaining);
+        }
+        auction.debtRemaining = 0;
         auction.active = false;
         activeAuctionId[auction.borrower] = 0;
         emit AuctionExpired(auctionId, auction.borrower);
@@ -612,9 +668,40 @@ contract StonkLend is Ownable, ReentrancyGuard {
     function _applyLiquidationPayment(Position storage position, uint256 payment) internal {
         uint256 toInterest = payment > position.interest ? position.interest : payment;
         position.interest -= toInterest;
+        _reduceInterestAccounting(toInterest);
         uint256 toPrincipal = payment - toInterest;
         position.principal -= toPrincipal;
         totalPrincipal -= toPrincipal;
+    }
+
+    function _recordBadDebt(
+        uint256 auctionId,
+        address borrower,
+        uint256 amount,
+        uint256 collateralRemaining
+    ) internal {
+        Position storage position = positions[borrower];
+        uint256 interestWrittenOff = amount > position.interest ? position.interest : amount;
+        uint256 principalWrittenOff = amount - interestWrittenOff;
+        if (principalWrittenOff > position.principal) {
+            principalWrittenOff = position.principal;
+        }
+        position.interest -= interestWrittenOff;
+        position.principal -= principalWrittenOff;
+        position.lastAccrual = block.timestamp;
+        _reduceInterestAccounting(interestWrittenOff);
+        totalPrincipal -= principalWrittenOff;
+        badDebt += amount;
+        totalBadDebtRecorded += amount;
+        marketState = MarketState.Recovery;
+        impairmentReason = ImpairmentReason.None;
+        governanceImpairmentReason = bytes32(0);
+        emit MarketStateChanged(MarketState.Recovery);
+        emit BadDebtRecorded(auctionId, borrower, amount, collateralRemaining);
+    }
+
+    function _reduceInterestAccounting(uint256 amount) internal {
+        totalInterestAccrued = amount >= totalInterestAccrued ? 0 : totalInterestAccrued - amount;
     }
 
     // ---- Borrower lifecycle ----
@@ -665,6 +752,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
         if (amount > totalOwed) revert Overpayment();
         uint256 toInterest = amount > position.interest ? position.interest : amount;
         position.interest -= toInterest;
+        _reduceInterestAccounting(toInterest);
         position.principal -= amount - toInterest;
         totalPrincipal -= amount - toInterest;
         canonicalStablecoin.safeTransferFrom(msg.sender, address(this), amount);
@@ -835,6 +923,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     }
 
     function _recoverMarket() internal {
+        if (badDebt != 0) revert MarketNotActive();
         if (_detectedImpairment() != ImpairmentReason.None) revert MarketNotActive();
         if (marketState == MarketState.Active) return;
         marketState = MarketState.Active;

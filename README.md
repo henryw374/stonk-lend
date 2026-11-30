@@ -48,7 +48,12 @@ contract never hard-codes a price — it only reads the injected feed.
   position through a bounded Dutch Auction. `buyAuction(auctionId, amount)`
   pays native USDC atomically and receives the offered Eligible Asset at the
   current capped auction price. Auctions expire after their configured
-  duration and cannot settle while the market is impaired.
+  duration and cannot settle while the market is impaired. If all offered
+  collateral is sold for less than the outstanding debt, or an auction expires
+  with debt remaining, the shortfall is recorded as market-local Bad Debt and
+  the market enters Recovery. `recoverBadDebt(amount)` accepts bounded USDC
+  contributions; it never seizes borrower collateral or changes another
+  market's LP claims.
 - Views: `healthFactor(user)` (scaled 1e18; < 1e18 = liquidatable, infinite
   with no debt), `maxBorrowable(user)`, `collateralValue(user)`,
   `debtWithInterest(user)`, `liquidationPrice(user)`, and
@@ -148,6 +153,11 @@ owner-mintable mock tokens. ABIs in
   observable impaired state with a reason. Deposit, borrow, and withdrawal
   stop while impaired; repayment remains available. Governance can recover a
   market only after its oracle and transfer conditions are healthy again.
+- **Bad Debt is explicit and isolated.** Auction shortfalls reduce only the
+  affected market's outstanding borrower debt and LP asset claims, emit a
+  `BadDebtRecorded` event, and enter a bounded Recovery state. Recovery
+  contributions restore that market's assets and claims one unit of USDC at a
+  time; losses are never socialized across markets.
 - **Discovery is not eligibility.** `AssetDiscoveryRegistry` stores candidate
   metadata submitted by any observer, but discovery grants no borrowing,
   liquidity, or collateral rights. Risk Governance must approve the candidate
