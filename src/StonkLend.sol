@@ -30,6 +30,9 @@ contract StonkLend is Ownable, ReentrancyGuard {
     uint256 public constant YEAR = 365 days;
     uint256 public constant DEFAULT_MAX_PRICE_AGE = 1 hours;
     uint256 public constant DEFAULT_GOVERNANCE_DELAY = 2 days;
+    uint256 public constant BASE_RATE_BPS = 500;
+    uint256 public constant MAX_RATE_BPS = 6_500;
+    uint256 public constant RATE_SLOPE_BPS = 1_500;
 
     IERC20 public immutable eligibleAsset;
     IERC20 public immutable canonicalStablecoin;
@@ -89,9 +92,25 @@ contract StonkLend is Ownable, ReentrancyGuard {
         uint256 principal;
         uint256 interest;
         uint256 lastAccrual;
+        uint256 rateBps;
     }
 
     mapping(address => Position) public positions;
+    mapping(address => uint256) public balanceOf;
+    uint256 public totalShares;
+    uint256 public totalPrincipal;
+    uint256 public totalInterestAccrued;
+    uint256 public lastMarketAccrual;
+    uint256 public lastUtilizationBps;
+    uint256 public lastRateBps;
+
+    struct RateSnapshot {
+        uint256 utilizationBps;
+        uint256 rateBps;
+        uint256 timestamp;
+    }
+
+    RateSnapshot public rateSnapshot;
 
     event EligibleAssetApproved(address indexed asset, address indexed oracle, bytes32 indexed marketId);
     event MarketCreated(bytes32 indexed marketId, address indexed asset, address indexed stablecoin);
@@ -107,6 +126,9 @@ contract StonkLend is Ownable, ReentrancyGuard {
     event RiskChangeActivated(RiskParameter indexed parameter, uint256 value, address indexed targetOracle);
     event MarketImpairmentChanged(MarketState indexed state, ImpairmentReason indexed reason);
     event MarketFunded(address indexed provider, uint256 amount);
+    event LiquiditySupplied(address indexed provider, uint256 amount, uint256 shares);
+    event LiquidityWithdrawn(address indexed provider, uint256 amount, uint256 shares);
+    event RateSnapshotUpdated(uint256 utilizationBps, uint256 rateBps, uint256 timestamp);
     event Deposited(address indexed borrower, uint256 amount);
     event Borrowed(address indexed borrower, uint256 amount);
     event Repaid(address indexed borrower, uint256 amount);
@@ -152,6 +174,9 @@ contract StonkLend is Ownable, ReentrancyGuard {
         eligibleAssetApproved = true;
         marketState = MarketState.Active;
         impairmentReason = ImpairmentReason.None;
+        lastMarketAccrual = block.timestamp;
+        lastRateBps = BASE_RATE_BPS;
+        rateSnapshot = RateSnapshot(0, BASE_RATE_BPS, block.timestamp);
         _price();
         emit EligibleAssetApproved(asset, feed, marketId);
         emit MarketCreated(marketId, asset, stablecoin);
@@ -162,9 +187,71 @@ contract StonkLend is Ownable, ReentrancyGuard {
     /// @notice Seed this market's native USDC liquidity for the testnet
     /// deployment. Borrowers can only draw from this market's balance.
     function fundMarket(uint256 amount) external onlyOwner {
-        if (amount == 0) revert ZeroAmount();
-        canonicalStablecoin.safeTransferFrom(msg.sender, address(this), amount);
+        _supply(msg.sender, amount);
         emit MarketFunded(msg.sender, amount);
+    }
+
+    function supply(uint256 amount) external nonReentrant {
+        _supply(msg.sender, amount);
+    }
+
+    function _supply(address provider, uint256 amount) internal {
+        if (amount == 0) revert ZeroAmount();
+        _accrueMarket();
+        uint256 assets = totalAssets();
+        uint256 shares = totalShares == 0 ? amount : (amount * totalShares) / assets;
+        if (shares == 0) revert ZeroAmount();
+        canonicalStablecoin.safeTransferFrom(provider, address(this), amount);
+        balanceOf[provider] += shares;
+        totalShares += shares;
+        _checkpointRate();
+        emit LiquiditySupplied(provider, amount, shares);
+    }
+
+    function withdrawLiquidity(uint256 amount) external nonReentrant {
+        if (amount == 0) revert ZeroAmount();
+        _accrueMarket();
+        uint256 available = availableWithdrawal(msg.sender);
+        if (amount > available) revert InsufficientLiquidity();
+        uint256 assets = totalAssets();
+        uint256 shares = (amount * totalShares + assets - 1) / assets;
+        balanceOf[msg.sender] -= shares;
+        totalShares -= shares;
+        canonicalStablecoin.safeTransfer(msg.sender, amount);
+        _checkpointRate();
+        emit LiquidityWithdrawn(msg.sender, amount, shares);
+    }
+
+    function liquidityClaim(address provider) public view returns (uint256) {
+        if (totalShares == 0) return 0;
+        return (balanceOf[provider] * totalAssets()) / totalShares;
+    }
+
+    function availableWithdrawal(address provider) public view returns (uint256) {
+        uint256 claim = liquidityClaim(provider);
+        uint256 cash = cashLiquidity();
+        return claim < cash ? claim : cash;
+    }
+
+    function cashLiquidity() public view returns (uint256) {
+        return canonicalStablecoin.balanceOf(address(this));
+    }
+
+    function totalAssets() public view returns (uint256) {
+        return cashLiquidity() + totalPrincipal + totalInterestAccrued + _pendingMarketInterest();
+    }
+
+    function utilizationBps() public view returns (uint256) {
+        uint256 debt = totalPrincipal + _pendingMarketInterest();
+        uint256 assets = cashLiquidity() + debt;
+        return assets == 0 ? 0 : (debt * 10_000) / assets;
+    }
+
+    function currentBorrowRateBps() public view returns (uint256) {
+        uint256 utilization = utilizationBps();
+        uint256 wholePercent = utilization / 100;
+        uint256 rate = annualInterestBps + (wholePercent * RATE_SLOPE_BPS) / 100;
+        return rate > MAX_RATE_BPS ? MAX_RATE_BPS : rate;
     }
 
     function setMarketState(MarketState state) external onlyRiskGovernance {
@@ -290,7 +377,8 @@ contract StonkLend is Ownable, ReentrancyGuard {
     function pendingInterest(address borrower) public view returns (uint256) {
         Position storage position = positions[borrower];
         if (position.principal == 0) return 0;
-        return (position.principal * annualInterestBps * (block.timestamp - position.lastAccrual))
+        uint256 rate = position.rateBps == 0 ? annualInterestBps : position.rateBps;
+        return (position.principal * rate * (block.timestamp - position.lastAccrual))
             / (10_000 * YEAR);
     }
 
@@ -376,16 +464,21 @@ contract StonkLend is Ownable, ReentrancyGuard {
         _requireActive();
         if (amount == 0) revert ZeroAmount();
         _requireTransfersLive();
+        _accrueMarket();
         _accrue(msg.sender);
         if (amount > maxBorrowable(msg.sender)) revert ExceedsMaxLTV();
         if (amount > canonicalStablecoin.balanceOf(address(this))) revert InsufficientLiquidity();
         positions[msg.sender].principal += amount;
+        totalPrincipal += amount;
+        positions[msg.sender].rateBps = currentBorrowRateBps();
         canonicalStablecoin.safeTransfer(msg.sender, amount);
+        _checkpointRate();
         emit Borrowed(msg.sender, amount);
     }
 
     function repay(uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
+        _accrueMarket();
         _accrue(msg.sender);
         Position storage position = positions[msg.sender];
         uint256 totalOwed = position.principal + position.interest;
@@ -393,7 +486,9 @@ contract StonkLend is Ownable, ReentrancyGuard {
         uint256 toInterest = amount > position.interest ? position.interest : amount;
         position.interest -= toInterest;
         position.principal -= amount - toInterest;
+        totalPrincipal -= amount - toInterest;
         canonicalStablecoin.safeTransferFrom(msg.sender, address(this), amount);
+        _checkpointRate();
         emit Repaid(msg.sender, amount);
     }
 
@@ -457,6 +552,26 @@ contract StonkLend is Ownable, ReentrancyGuard {
         uint256 pending = pendingInterest(borrower);
         if (pending > 0) position.interest += pending;
         position.lastAccrual = block.timestamp;
+    }
+
+    function _pendingMarketInterest() internal view returns (uint256) {
+        if (totalPrincipal == 0) return 0;
+        return (totalPrincipal * lastRateBps * (block.timestamp - lastMarketAccrual)) / (10_000 * YEAR);
+    }
+
+    function _accrueMarket() internal {
+        uint256 pending = _pendingMarketInterest();
+        if (pending > 0) totalInterestAccrued += pending;
+        lastMarketAccrual = block.timestamp;
+    }
+
+    function _checkpointRate() internal {
+        uint256 utilization = utilizationBps();
+        uint256 rate = currentBorrowRateBps();
+        lastUtilizationBps = utilization;
+        lastRateBps = rate;
+        rateSnapshot = RateSnapshot(utilization, rate, block.timestamp);
+        emit RateSnapshotUpdated(utilization, rate, block.timestamp);
     }
 
     function _valueUsdc(uint256 amount) internal view returns (uint256) {
