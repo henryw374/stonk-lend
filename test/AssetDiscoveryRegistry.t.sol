@@ -96,4 +96,42 @@ contract AssetDiscoveryRegistryTest is Test {
         assertFalse(registry.isEligibleAsset(address(stock)));
         assertEq(registry.marketOf(address(stock)), address(market));
     }
+
+    function testActiveMarketsCanBeEnumeratedForMarketSelection() public {
+        MockStockToken secondStock = new MockStockToken();
+        MockPriceFeed secondFeed = new MockPriceFeed(100e8);
+        StonkLend secondMarket = new StonkLend(address(secondStock), address(usdc), address(secondFeed));
+        vm.prank(observer);
+        registry.recordDiscovery(
+            keccak256("coinbase:mAAPL"),
+            address(stock),
+            "mAAPL",
+            "Mock Tokenized AAPL",
+            "testnet://mAAPL"
+        );
+        vm.prank(observer);
+        registry.recordDiscovery(
+            keccak256("coinbase:mTSLA"),
+            address(secondStock),
+            "mTSLA",
+            "Mock Tokenized TSLA",
+            "testnet://mTSLA"
+        );
+        vm.prank(governance);
+        registry.approveAsset(address(stock), address(feed));
+        vm.prank(governance);
+        registry.approveAsset(address(secondStock), address(secondFeed));
+        vm.prank(governance);
+        registry.activateMarket(address(stock), address(market));
+        vm.prank(governance);
+        registry.activateMarket(address(secondStock), address(secondMarket));
+
+        (address[] memory assets, address[] memory markets) = registry.getActiveMarkets();
+        assertEq(assets.length, 2);
+        assertEq(markets.length, 2);
+        assertEq(assets[0], address(stock));
+        assertEq(markets[0], address(market));
+        assertEq(assets[1], address(secondStock));
+        assertEq(markets[1], address(secondMarket));
+    }
 }

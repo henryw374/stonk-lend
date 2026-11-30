@@ -14,11 +14,19 @@ import { mockPriceFeedAbi, mockStockAbi, mockUsdcAbi, stonkLendAbi } from "./abi
 import { assetDiscoveryRegistryAbi } from "./assetDiscoveryRegistryAbi";
 
 const rpcUrl = import.meta.env.VITE_BASE_SEPOLIA_RPC_URL as string | undefined;
-const lendAddress = import.meta.env.VITE_STONK_LEND_ADDRESS as Address | undefined;
-const stockAddress = import.meta.env.VITE_STOCK_ADDRESS as Address | undefined;
-const usdcAddress = import.meta.env.VITE_USDC_ADDRESS as Address | undefined;
-const feedAddress = import.meta.env.VITE_FEED_ADDRESS as Address | undefined;
+const legacyLendAddress = import.meta.env.VITE_STONK_LEND_ADDRESS as Address | undefined;
+const legacyStockAddress = import.meta.env.VITE_STOCK_ADDRESS as Address | undefined;
+const legacyUsdcAddress = import.meta.env.VITE_USDC_ADDRESS as Address | undefined;
+const legacyFeedAddress = import.meta.env.VITE_FEED_ADDRESS as Address | undefined;
 const registryAddress = import.meta.env.VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS as Address | undefined;
+
+type MarketConfig = { lend: Address; asset: Address; stablecoin: Address; feed: Address };
+let marketConfigs: MarketConfig[] = [];
+let selectedMarketIndex = 0;
+let lendAddress: Address | undefined;
+let stockAddress: Address | undefined;
+let usdcAddress: Address | undefined;
+let feedAddress: Address | undefined;
 
 const status = document.getElementById("status")!;
 const txEl = document.getElementById("tx")!;
@@ -72,14 +80,43 @@ function assetStatusText(status: bigint, impaired: boolean): string {
 
 async function load() {
   if (!import.meta.env.DEV) faucetSection.remove();
-  if (!rpcUrl || !lendAddress || !stockAddress || !usdcAddress || !feedAddress) {
+  if (!rpcUrl || (!legacyLendAddress && !registryAddress)) {
     status.textContent =
-      "Set VITE_BASE_SEPOLIA_RPC_URL and the four contract addresses in frontend/.env, then restart `npm run dev`.";
+      "Set VITE_BASE_SEPOLIA_RPC_URL and either the registry address or a market address in frontend/.env, then restart `npm run dev`.";
     return;
   }
   const client = createPublicClient({ chain: baseSepolia, transport: http(rpcUrl) });
   const read = <T>(address: Address, abi: readonly unknown[], functionName: string, args?: unknown[]) =>
     client.readContract({ address, abi: abi as never, functionName: functionName as never, args: args as never }) as Promise<T>;
+
+  if (marketConfigs.length === 0 && registryAddress) {
+    const [assets, markets] = await read<[Address[], Address[]]>(registryAddress, assetDiscoveryRegistryAbi, "getActiveMarkets");
+    marketConfigs = await Promise.all(markets.map(async (market, index) => ({
+      lend: market,
+      asset: assets[index],
+      stablecoin: await read<Address>(market, stonkLendAbi, "canonicalStablecoin"),
+      feed: await read<Address>(market, stonkLendAbi, "oracle"),
+    })));
+  }
+  if (marketConfigs.length === 0 && legacyLendAddress && legacyStockAddress && legacyUsdcAddress && legacyFeedAddress) {
+    marketConfigs = [{ lend: legacyLendAddress, asset: legacyStockAddress, stablecoin: legacyUsdcAddress, feed: legacyFeedAddress }];
+  }
+  const selected = marketConfigs[selectedMarketIndex] ?? marketConfigs[0];
+  if (!selected) {
+    status.textContent = "No active Isolated Markets are available.";
+    return;
+  }
+  selectedMarketIndex = marketConfigs.indexOf(selected);
+  ({ lend: lendAddress, asset: stockAddress, stablecoin: usdcAddress, feed: feedAddress } = selected);
+  const marketSelect = document.getElementById("market-select") as HTMLSelectElement;
+  marketSelect.replaceChildren(...marketConfigs.map((market, index) => {
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = `Market ${index + 1} — ${market.asset.slice(0, 6)}…${market.asset.slice(-4)}`;
+    option.selected = index === selectedMarketIndex;
+    return option;
+  }));
+  marketSelect.hidden = marketConfigs.length < 2;
 
   faucetSection.hidden = false;
   const [marketStatus, paused, governance, delay, pendingLtv, maxLtv, threshold, annualRate, governanceReason, badDebt, recoveryStatus] = await Promise.all([
@@ -458,6 +495,12 @@ connectBtn.addEventListener("click", async () => {
 disconnectBtn.addEventListener("click", async () => {
   account = undefined;
   txEl.textContent = "Wallet disconnected from this app.";
+  await load();
+});
+
+(document.getElementById("market-select") as HTMLSelectElement).addEventListener("change", async (event) => {
+  selectedMarketIndex = Number((event.target as HTMLSelectElement).value);
+  txEl.textContent = "Switched market. Refreshing market-local state…";
   await load();
 });
 

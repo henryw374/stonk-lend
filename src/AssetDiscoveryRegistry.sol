@@ -41,6 +41,8 @@ contract AssetDiscoveryRegistry {
     mapping(address => address) public oracleOf;
     mapping(address => address) public marketOf;
     mapping(address => AssetStatus) public marketStatus;
+    address[] private activatedAssets;
+    address[] private activatedMarkets;
 
     event AssetDiscovered(
         bytes32 indexed discoveryId,
@@ -144,7 +146,28 @@ contract AssetDiscoveryRegistry {
         marketOf[asset] = market;
         marketStatus[market] = AssetStatus.Active;
         assetStatus[asset] = AssetStatus.Active;
+        activatedAssets.push(asset);
+        activatedMarkets.push(market);
         emit MarketActivated(asset, market);
+    }
+
+    /// @notice Return the currently active asset/market pairs for a selector.
+    /// Revoked markets remain in history but are omitted from this live view.
+    function getActiveMarkets() external view returns (address[] memory assets, address[] memory markets) {
+        uint256 activeCount = 0;
+        for (uint256 i; i < activatedMarkets.length; ++i) {
+            if (marketStatus[activatedMarkets[i]] == AssetStatus.Active) ++activeCount;
+        }
+        assets = new address[](activeCount);
+        markets = new address[](activeCount);
+        uint256 cursor = 0;
+        for (uint256 i; i < activatedMarkets.length; ++i) {
+            if (marketStatus[activatedMarkets[i]] == AssetStatus.Active) {
+                assets[cursor] = activatedAssets[i];
+                markets[cursor] = activatedMarkets[i];
+                ++cursor;
+            }
+        }
     }
 
     /// @notice Revocation stops new registry-based market access but never

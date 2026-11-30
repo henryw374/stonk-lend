@@ -1,3 +1,5 @@
+// Generated from out/AssetDiscoveryRegistry.sol/AssetDiscoveryRegistry.json.
+
 export const assetDiscoveryRegistryAbi = [
   {
     "type": "constructor",
@@ -124,6 +126,24 @@ export const assetDiscoveryRegistryAbi = [
         "name": "discoveredAt",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getActiveMarkets",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "assets",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "markets",
+        "type": "address[]",
+        "internalType": "address[]"
       }
     ],
     "stateMutability": "view"
@@ -466,4 +486,4 @@ export const assetDiscoveryRegistryAbi = [
     "name": "UnknownAsset",
     "inputs": []
   }
-];
+] as const;

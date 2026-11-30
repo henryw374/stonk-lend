@@ -92,12 +92,13 @@ cd frontend
 
 #setup .env with printed contract addresses e.g.
 VITE_BASE_SEPOLIA_RPC_URL=http://127.0.0.1:8545
-# Deployed contract addresses from `forge script ... --broadcast` output.
-VITE_STONK_LEND_ADDRESS=0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9
-VITE_STOCK_ADDRESS=0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512
-VITE_USDC_ADDRESS=0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0
-VITE_FEED_ADDRESS=0x5FbDB2315678afecb367f032d93F642f64180aa3
+# The registry discovers every active market and powers the market selector.
 VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS=0x...
+# Legacy single-market fallback (optional when the registry is configured).
+# VITE_STONK_LEND_ADDRESS=0x...
+# VITE_STOCK_ADDRESS=0x...
+# VITE_USDC_ADDRESS=0x...
+# VITE_FEED_ADDRESS=0x...
 
 npm run dev
 
@@ -112,11 +113,13 @@ forge script script/Deploy.s.sol --rpc-url $SEPOLIA_RPC_URL \
   --etherscan-api-key $BASESCAN_API_KEY
 ```
 
-This deploys the price feed ($250), mAAPL, mock USDC, the
-`AssetDiscoveryRegistry`, and StonkLend. The deployment records discovery
-metadata, approves the asset through Risk Governance, activates its isolated
-market, funds the pool with 100,000 mock USDC, and mints 10,000 mAAPL to the
-deployer.
+This deploys two isolated markets (mAAPL at $250 and mTSLA at $100), shared
+mock USDC, and the `AssetDiscoveryRegistry`. It records discovery metadata,
+approves both assets through Risk Governance, activates one market per asset,
+funds each market with 100,000 mock USDC, and mints 10,000 units of each
+collateral to the deployer. The frontend market selector reads the registry,
+then scopes every position, liquidity, rate, impairment, auction, governance,
+and recovery view/action to the selected market.
 Record the deployed addresses in `frontend/.env` (see
 `frontend/.env.example`), then `cd frontend && npm install && npm run dev`.
 Use a fresh test-only wallet — never a mainnet key, never real funds.

@@ -272,7 +272,7 @@ contract StonkLendTest is Test {
 
     function testBorrowerInterestAndProviderClaimReconcile() public {
         address provider = makeAddr("provider");
-        usdc.mint(provider, 10_000e6);
+        usdc.mint(provider, 20_000e6);
         vm.startPrank(provider);
         usdc.approve(address(market), type(uint256).max);
         market.supply(10_000e6);
@@ -593,6 +593,68 @@ contract StonkLendTest is Test {
         assertEq(market.totalBadDebtRecovered(), outstanding);
         assertEq(market.liquidityClaim(address(this)), 100_000e6);
         assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Active));
+    }
+
+    function testTwoMarketsRemainIndependentAcrossRiskAndRecoveryState() public {
+        MockStockToken secondStock = new MockStockToken();
+        MockPriceFeed secondFeed = new MockPriceFeed(100e8);
+        StonkLend secondMarket = new StonkLend(address(secondStock), address(usdc), address(secondFeed));
+        address provider = makeAddr("multi-market-provider");
+        address liquidator = makeAddr("multi-market-liquidator");
+        usdc.mint(provider, 20_000e6);
+        usdc.mint(liquidator, 1_000e6);
+        secondStock.mint(borrower, 100 ether);
+
+        vm.startPrank(provider);
+        usdc.approve(address(market), type(uint256).max);
+        usdc.approve(address(secondMarket), type(uint256).max);
+        market.supply(10_000e6);
+        secondMarket.supply(10_000e6);
+        vm.stopPrank();
+        market.withdrawLiquidity(100_000e6);
+
+        vm.startPrank(borrower);
+        secondStock.approve(address(secondMarket), type(uint256).max);
+        market.deposit(10 ether);
+        market.borrow(1_250e6);
+        secondMarket.deposit(10 ether);
+        secondMarket.borrow(500e6);
+        vm.stopPrank();
+
+        uint256 secondDebtBefore = secondMarket.debtWithInterest(borrower);
+        uint256 secondClaimBefore = secondMarket.liquidityClaim(provider);
+        uint256 secondRateBefore = secondMarket.currentBorrowRateBps();
+        (, , uint256 secondPrincipalBefore,,,,) = secondMarket.getMarketPosition(borrower);
+        assertGt(market.currentBorrowRateBps(), secondRateBefore);
+
+        market.setMarketState(StonkLend.MarketState.Impaired, keccak256("isolated oracle issue"));
+        assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Impaired));
+        assertEq(uint8(secondMarket.marketState()), uint8(StonkLend.MarketState.Active));
+
+        market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 4_000, address(0));
+        vm.warp(block.timestamp + market.governanceDelay());
+        market.executeRiskParameter(StonkLend.RiskParameter.MaxLtvBps);
+        secondFeed.setPrice(100e8);
+        assertEq(market.maxLtvBps(), 4_000);
+        assertEq(secondMarket.maxLtvBps(), 5_000);
+
+        feed.setPrice(250e8);
+        market.setMarketState(StonkLend.MarketState.Active);
+        feed.setPrice(1e8);
+        vm.startPrank(liquidator);
+        usdc.approve(address(market), type(uint256).max);
+        uint256 auctionId = market.startAuction(borrower, 10 ether);
+        market.buyAuction(auctionId, 10 ether);
+        vm.stopPrank();
+
+        assertGt(market.badDebt(), 0);
+        assertEq(secondMarket.badDebt(), 0);
+        (, , uint256 secondPrincipalAfter,,,,) = secondMarket.getMarketPosition(borrower);
+        assertEq(secondPrincipalAfter, secondPrincipalBefore);
+        assertGt(secondMarket.debtWithInterest(borrower), secondDebtBefore);
+        assertGt(secondMarket.liquidityClaim(provider), secondClaimBefore);
+        assertEq(secondMarket.currentBorrowRateBps(), secondRateBefore);
+        assertEq(uint8(secondMarket.marketState()), uint8(StonkLend.MarketState.Active));
     }
 }
 
