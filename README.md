@@ -134,9 +134,11 @@ owner-mintable mock tokens. ABIs in
   one approved eligible asset; no collateral or debt is shared across markets.
 - **Simple interest, no compounding.** 5% APR, per-second accrual.
   Interest is checkpointed on every borrow/repay/liquidate.
-- **Paused = frozen.** When the collateral token pauses, deposit, borrow and
-  withdraw stop. Repay still works. This models a market
-  halt honestly rather than pretending liquidations always clear.
+- **Impaired markets are explicit.** Stale, invalid, or unavailable oracle
+  data and paused collateral transfers put only the affected market into an
+  observable impaired state with a reason. Deposit, borrow, and withdrawal
+  stop while impaired; repayment remains available. Governance can recover a
+  market only after its oracle and transfer conditions are healthy again.
 - **Governance-approved asset, one debt asset.** Asset Discovery is off-chain;
   this deployment's authority approves exactly one asset/feed pair.
 - **Not audited; a portfolio project, not production code.** Owner trust

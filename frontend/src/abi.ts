@@ -357,6 +357,34 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "getMarketStatus",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "state",
+        "type": "uint8",
+        "internalType": "enum StonkLend.MarketState"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "internalType": "enum StonkLend.ImpairmentReason"
+      },
+      {
+        "name": "oracleHealthy",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "transfersLive",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "healthFactor",
     "inputs": [
       {
@@ -377,6 +405,19 @@ export const stonkLendAbi = [
   {
     "type": "function",
     "name": "impairmentReason",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "enum StonkLend.ImpairmentReason"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "governanceImpairmentReason",
     "inputs": [],
     "outputs": [
       {
@@ -644,6 +685,20 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "recoverMarket",
+    "inputs": [],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "refreshMarketState",
+    "inputs": [],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "renounceOwnership",
     "inputs": [],
     "outputs": [],
@@ -901,6 +956,25 @@ export const stonkLendAbi = [
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "MarketImpairmentChanged",
+    "inputs": [
+      {
+        "name": "state",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "enum StonkLend.MarketState"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "enum StonkLend.ImpairmentReason"
       }
     ],
     "anonymous": false

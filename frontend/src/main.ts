@@ -52,6 +52,17 @@ function governanceState(state: bigint): string {
   return state === 0n ? "Active" : "Impaired";
 }
 
+function impairmentText(reason: bigint): string {
+  return [
+    "No impairment",
+    "Stale oracle",
+    "Invalid oracle",
+    "Oracle unavailable",
+    "Collateral transfers paused",
+    "Governance impairment",
+  ][Number(reason)] ?? "Unknown impairment";
+}
+
 async function load() {
   if (!import.meta.env.DEV) faucetSection.remove();
   if (!rpcUrl || !lendAddress || !stockAddress || !usdcAddress || !feedAddress) {
@@ -64,30 +75,50 @@ async function load() {
     client.readContract({ address, abi: abi as never, functionName: functionName as never, args: args as never }) as Promise<T>;
 
   faucetSection.hidden = false;
-  const [price, paused, governance, state, reason, delay, pendingLtv, maxLtv, threshold, annualRate] = await Promise.all([
-    read<bigint>(lendAddress, stonkLendAbi, "price"),
+  const [marketStatus, paused, governance, delay, pendingLtv, maxLtv, threshold, annualRate, governanceReason] = await Promise.all([
+    read<[bigint, bigint, boolean, boolean]>(lendAddress, stonkLendAbi, "getMarketStatus"),
     read<boolean>(stockAddress, mockStockAbi, "paused"),
     read<Address>(lendAddress, stonkLendAbi, "riskGovernance"),
-    read<bigint>(lendAddress, stonkLendAbi, "marketState"),
-    read<`0x${string}`>(lendAddress, stonkLendAbi, "impairmentReason"),
     read<bigint>(lendAddress, stonkLendAbi, "governanceDelay"),
     read<[bigint, Address, bigint, boolean]>(lendAddress, stonkLendAbi, "pendingRiskChanges", [0]),
     read<bigint>(lendAddress, stonkLendAbi, "maxLtvBps"),
     read<bigint>(lendAddress, stonkLendAbi, "liquidationThresholdBps"),
     read<bigint>(lendAddress, stonkLendAbi, "annualInterestBps"),
+    read<`0x${string}`>(lendAddress, stonkLendAbi, "governanceImpairmentReason"),
   ]);
+  const [state, reason, oracleHealthy, transfersLive] = marketStatus;
+  const marketStateEl = document.getElementById("market-state")!;
+  const impaired = state !== 0n || !oracleHealthy || !transfersLive;
+  marketStateEl.classList.toggle("warn", impaired);
+  set("m-state", governanceState(impaired ? 1n : state));
+  set("m-reason", impairmentText(reason));
+  set(
+    "m-actions",
+    impaired
+      ? "Borrowing, deposits, and withdrawals are blocked while this market is impaired. Repay remains available; governance can recover after safety conditions are restored."
+      : "Deposits, borrowing, repayment, and safe withdrawals are available.",
+  );
+  (document.getElementById("btn-recover") as HTMLButtonElement).hidden = !impaired;
+  const price = await read<bigint>(lendAddress, stonkLendAbi, "price").catch(() => 0n);
+  set("m-stock", "mAAPL — Mock Tokenized AAPL");
+  set("m-price", price === 0n ? "Unavailable while impaired" : `$${formatUnits(price, 8)}`);
   const depositTokenInput = document.getElementById("in-deposit-token") as HTMLInputElement;
   const withdrawTokenInput = document.getElementById("in-withdraw-token") as HTMLInputElement;
   if (!depositTokenInput.value) depositTokenInput.value = stockAddress;
   if (!withdrawTokenInput.value) withdrawTokenInput.value = stockAddress;
   document.getElementById("paused")!.hidden = !paused;
   set("g-authority", governance);
-  set("g-state", governanceState(state));
-  set("g-reason", state === 0n ? "—" : reason);
+  set("g-state", governanceState(impaired ? 1n : state));
+  set(
+    "g-reason",
+    reason === 0n
+      ? "—"
+      : reason === 5n && governanceReason !== `0x${"0".repeat(64)}`
+        ? `${impairmentText(reason)} (${governanceReason})`
+        : impairmentText(reason),
+  );
   set("g-delay", `${Number(delay) / 86400} days`);
   set("g-pending-ltv", pendingLtv[3] ? `${Number(pendingLtv[0]) / 100}% (activates ${new Date(Number(pendingLtv[2]) * 1000).toLocaleString()})` : "None");
-  set("m-stock", "mAAPL — Mock Tokenized AAPL");
-  set("m-price", `$${formatUnits(price, 8)}`);
   set("m-ltv", `${Number(maxLtv) / 100}%`);
   set("m-threshold", `${Number(threshold) / 100}%`);
   set("m-interest", `${Number(annualRate) / 100}% APR (simple)`);
@@ -246,6 +277,9 @@ bind("btn-withdraw", async () => {
   const token = (document.getElementById("in-withdraw-token") as HTMLInputElement).value as Address;
   if (!/^0x[0-9a-fA-F]{40}$/.test(token)) throw new Error("Enter a valid registered token address.");
   await writeLend("withdraw", [token, await tokenAmount("in-withdraw", token)]);
+});
+bind("btn-recover", async () => {
+  await writeLend("recoverMarket", []);
 });
 // Stress scenario: move the mock feed and pause the mock token.
 // Only the mock owner's wallet can call these — anyone else gets a revert.

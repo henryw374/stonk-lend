@@ -69,8 +69,18 @@ contract StonkLend is Ownable, ReentrancyGuard {
         bool exists;
     }
 
+    enum ImpairmentReason {
+        None,
+        StaleOracle,
+        InvalidOracle,
+        OracleUnavailable,
+        CollateralTransfersPaused,
+        Governance
+    }
+
     MarketState public marketState;
-    bytes32 public impairmentReason;
+    ImpairmentReason public impairmentReason;
+    bytes32 public governanceImpairmentReason;
     bool public immutable eligibleAssetApproved;
     mapping(RiskParameter => PendingRiskChange) public pendingRiskChanges;
 
@@ -95,6 +105,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     );
     event RiskChangeCancelled(RiskParameter indexed parameter);
     event RiskChangeActivated(RiskParameter indexed parameter, uint256 value, address indexed targetOracle);
+    event MarketImpairmentChanged(MarketState indexed state, ImpairmentReason indexed reason);
     event MarketFunded(address indexed provider, uint256 amount);
     event Deposited(address indexed borrower, uint256 amount);
     event Borrowed(address indexed borrower, uint256 amount);
@@ -140,6 +151,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
         governanceDelay = DEFAULT_GOVERNANCE_DELAY;
         eligibleAssetApproved = true;
         marketState = MarketState.Active;
+        impairmentReason = ImpairmentReason.None;
         _price();
         emit EligibleAssetApproved(asset, feed, marketId);
         emit MarketCreated(marketId, asset, stablecoin);
@@ -164,10 +176,13 @@ contract StonkLend is Ownable, ReentrancyGuard {
     }
 
     function _setMarketState(MarketState state, bytes32 reason) internal {
-        marketState = state;
-        impairmentReason = state == MarketState.Impaired ? reason : bytes32(0);
-        emit MarketStateChanged(state);
-        emit EmergencyMarketStateChanged(state, impairmentReason);
+        if (state == MarketState.Impaired) {
+            _setImpaired(ImpairmentReason.Governance);
+            governanceImpairmentReason = reason;
+        } else {
+            _recoverMarket();
+        }
+        emit EmergencyMarketStateChanged(state, state == MarketState.Impaired ? reason : bytes32(0));
     }
 
     function scheduleRiskParameter(RiskParameter parameter, uint256 value, address targetOracle)
@@ -230,10 +245,38 @@ contract StonkLend is Ownable, ReentrancyGuard {
         }
     }
 
+    /// @notice Re-evaluate this market's oracle and collateral transfer safety.
+    /// Anyone may publish an observed impairment, but recovery remains governed.
+    function refreshMarketState() external {
+        _syncImpairment();
+    }
+
+    /// @notice Restore an impaired market only after all required safety checks pass.
+    function recoverMarket() external onlyRiskGovernance {
+        _recoverMarket();
+    }
+
     // ---- Market views ----
 
     function price() public view returns (uint256) {
         return _price();
+    }
+
+    function getMarketStatus()
+        external
+        view
+        returns (MarketState state, ImpairmentReason reason, bool oracleHealthy, bool transfersLive)
+    {
+        state = marketState;
+        reason = impairmentReason;
+        ImpairmentReason detected = _detectedImpairment();
+        oracleHealthy = detected != ImpairmentReason.InvalidOracle
+            && detected != ImpairmentReason.OracleUnavailable
+            && detected != ImpairmentReason.StaleOracle;
+        transfersLive = detected != ImpairmentReason.CollateralTransfersPaused;
+        if (state == MarketState.Active && detected != ImpairmentReason.None) {
+            reason = detected;
+        }
     }
 
     function collateralValue(address borrower) public view returns (uint256) {
@@ -313,6 +356,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     }
 
     function _deposit(address borrower, uint256 amount) internal {
+        _syncImpairment();
         _requireActive();
         if (amount == 0) revert ZeroAmount();
         _price();
@@ -328,6 +372,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     }
 
     function borrow(uint256 amount) external nonReentrant {
+        _syncImpairment();
         _requireActive();
         if (amount == 0) revert ZeroAmount();
         _requireTransfersLive();
@@ -353,6 +398,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     }
 
     function withdraw(uint256 amount) external nonReentrant {
+        _syncImpairment();
         _requireActive();
         if (amount == 0) revert ZeroAmount();
         Position storage position = positions[msg.sender];
@@ -374,6 +420,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     }
 
     function _withdraw(address borrower, uint256 amount) internal {
+        _syncImpairment();
         _requireActive();
         if (amount == 0) revert ZeroAmount();
         Position storage position = positions[borrower];
@@ -390,7 +437,14 @@ contract StonkLend is Ownable, ReentrancyGuard {
     }
 
     function _requireActive() internal view {
-        if (marketState != MarketState.Active) revert MarketNotActive();
+        // State-changing entry points call _syncImpairment before this check.
+        // Keep this helper view so read-only callers cannot mutate state.
+        if (marketState != MarketState.Active) {
+            if (impairmentReason == ImpairmentReason.CollateralTransfersPaused) {
+                revert CollateralTransfersPaused();
+            }
+            revert MarketNotActive();
+        }
     }
 
     modifier onlyRiskGovernance() {
@@ -417,15 +471,74 @@ contract StonkLend is Ownable, ReentrancyGuard {
     }
 
     function _price() internal view returns (uint256) {
-        (, int256 answer,, uint256 updatedAt,) = oracle.latestRoundData();
-        if (answer <= 0) revert InvalidPrice();
-        if (updatedAt > block.timestamp || block.timestamp - updatedAt > maxPriceAge) revert StalePrice();
-        return uint256(answer);
+        try oracle.latestRoundData() returns (
+            uint80 roundId,
+            int256 answer,
+            uint256,
+            uint256 updatedAt,
+            uint80 answeredInRound
+        ) {
+            if (answer <= 0 || answeredInRound < roundId) revert InvalidPrice();
+            if (updatedAt == 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > maxPriceAge) {
+                revert StalePrice();
+            }
+            return uint256(answer);
+        } catch {
+            revert InvalidPrice();
+        }
     }
 
     function _requireTransfersLive() internal view {
         try IPausable(address(eligibleAsset)).paused() returns (bool paused) {
             if (paused) revert CollateralTransfersPaused();
         } catch {}
+    }
+
+    function _syncImpairment() internal {
+        ImpairmentReason detected = _detectedImpairment();
+        if (detected != ImpairmentReason.None) {
+            _setImpaired(detected);
+        }
+    }
+
+    function _detectedImpairment() internal view returns (ImpairmentReason) {
+        try IPausable(address(eligibleAsset)).paused() returns (bool paused) {
+            if (paused) return ImpairmentReason.CollateralTransfersPaused;
+        } catch {}
+
+        try oracle.latestRoundData() returns (
+            uint80 roundId,
+            int256 answer,
+            uint256,
+            uint256 updatedAt,
+            uint80 answeredInRound
+        ) {
+            if (answer <= 0 || answeredInRound < roundId) return ImpairmentReason.InvalidOracle;
+            if (updatedAt == 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > maxPriceAge) {
+                return ImpairmentReason.StaleOracle;
+            }
+        } catch {
+            return ImpairmentReason.OracleUnavailable;
+        }
+        return ImpairmentReason.None;
+    }
+
+    function _setImpaired(ImpairmentReason reason) internal {
+        if (marketState == MarketState.Impaired && impairmentReason == reason) return;
+        marketState = MarketState.Impaired;
+        impairmentReason = reason;
+        if (reason != ImpairmentReason.Governance) governanceImpairmentReason = bytes32(0);
+        emit MarketStateChanged(MarketState.Impaired);
+        emit MarketImpairmentChanged(MarketState.Impaired, reason);
+    }
+
+    function _recoverMarket() internal {
+        if (_detectedImpairment() != ImpairmentReason.None) revert MarketNotActive();
+        if (marketState == MarketState.Active) return;
+        marketState = MarketState.Active;
+        impairmentReason = ImpairmentReason.None;
+        governanceImpairmentReason = bytes32(0);
+        emit MarketStateChanged(MarketState.Active);
+        emit MarketImpairmentChanged(MarketState.Active, ImpairmentReason.None);
     }
 }
