@@ -11,12 +11,14 @@ import {
 } from "viem";
 import { baseSepolia } from "viem/chains";
 import { mockPriceFeedAbi, mockStockAbi, mockUsdcAbi, stonkLendAbi } from "./abi";
+import { assetDiscoveryRegistryAbi } from "./assetDiscoveryRegistryAbi";
 
 const rpcUrl = import.meta.env.VITE_BASE_SEPOLIA_RPC_URL as string | undefined;
 const lendAddress = import.meta.env.VITE_STONK_LEND_ADDRESS as Address | undefined;
 const stockAddress = import.meta.env.VITE_STOCK_ADDRESS as Address | undefined;
 const usdcAddress = import.meta.env.VITE_USDC_ADDRESS as Address | undefined;
 const feedAddress = import.meta.env.VITE_FEED_ADDRESS as Address | undefined;
+const registryAddress = import.meta.env.VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS as Address | undefined;
 
 const status = document.getElementById("status")!;
 const txEl = document.getElementById("tx")!;
@@ -63,6 +65,11 @@ function impairmentText(reason: bigint): string {
   ][Number(reason)] ?? "Unknown impairment";
 }
 
+function assetStatusText(status: bigint, impaired: boolean): string {
+  if (impaired) return "Impaired";
+  return ["Unknown", "Discovered", "Pending review", "Approved", "Active", "Revoked", "Impaired"][Number(status)] ?? "Unknown";
+}
+
 async function load() {
   if (!import.meta.env.DEV) faucetSection.remove();
   if (!rpcUrl || !lendAddress || !stockAddress || !usdcAddress || !feedAddress) {
@@ -89,6 +96,23 @@ async function load() {
   const [state, reason, oracleHealthy, transfersLive] = marketStatus;
   const marketStateEl = document.getElementById("market-state")!;
   const impaired = state !== 0n || !oracleHealthy || !transfersLive;
+  if (registryAddress) {
+    const [assetStatus, discoveryId, approvedOracle, registeredMarket] = await Promise.all([
+      read<bigint>(registryAddress, assetDiscoveryRegistryAbi, "assetStatus", [stockAddress]),
+      read<`0x${string}`>(registryAddress, assetDiscoveryRegistryAbi, "discoveryIdOf", [stockAddress]),
+      read<Address>(registryAddress, assetDiscoveryRegistryAbi, "oracleOf", [stockAddress]),
+      read<Address>(registryAddress, assetDiscoveryRegistryAbi, "marketOf", [stockAddress]),
+    ]);
+    set("a-status", assetStatusText(assetStatus, impaired));
+    set("a-discovery", discoveryId === `0x${"0".repeat(64)}` ? "Not discovered" : discoveryId);
+    set("a-oracle", approvedOracle === `0x${"0".repeat(40)}` ? "Not approved" : approvedOracle);
+    set("a-market", registeredMarket === `0x${"0".repeat(40)}` ? "Not activated" : registeredMarket);
+  } else {
+    set("a-discovery", "Registry not configured");
+    set("a-status", impaired ? "Impaired" : "Active (legacy deployment)");
+    set("a-oracle", feedAddress ?? "—");
+    set("a-market", lendAddress);
+  }
   marketStateEl.classList.toggle("warn", impaired);
   set("m-state", governanceState(impaired ? 1n : state));
   set("m-reason", impairmentText(reason));
