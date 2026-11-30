@@ -1,0 +1,68 @@
+- main [ref=e2]:
+  - heading "stonk-lend" [level=1] [ref=e3]
+  - paragraph [ref=e4]: Borrow stablecoins against a tokenized stock. Base Sepolia testnet only — no real funds.
+  - paragraph [ref=e5]: Connected to 0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9 on Base Sepolia. Connect a wallet to see your position.
+  - generic [ref=e6]:
+    - heading "Market" [level=2] [ref=e7]
+    - generic [ref=e8]:
+      - generic [ref=e9]:
+        - term [ref=e10]: Collateral
+        - definition [ref=e11]: mAAPL — Mock Tokenized AAPL
+      - generic [ref=e12]:
+        - term [ref=e13]: Stock price (feed)
+        - definition [ref=e14]: $250
+      - generic [ref=e15]:
+        - term [ref=e16]: Max LTV
+        - definition [ref=e17]: 50%
+      - generic [ref=e18]:
+        - term [ref=e19]: Liquidation threshold
+        - definition [ref=e20]: 65%
+      - generic [ref=e21]:
+        - term [ref=e22]: Interest rate
+        - definition [ref=e23]: 5% APR (simple)
+      - generic [ref=e24]:
+        - term [ref=e25]: Liquidation bonus
+        - definition [ref=e26]: 5%
+  - generic [ref=e27]:
+    - heading "Deposit → borrow → repay → withdraw" [level=2] [ref=e28]
+    - generic [ref=e29]:
+      - generic [ref=e30]:
+        - text: mAAPL to deposit
+        - spinbutton "mAAPL to deposit" [ref=e31]
+      - button "Deposit" [ref=e32]
+    - generic [ref=e33]:
+      - generic [ref=e34]:
+        - text: USDC to borrow
+        - spinbutton "USDC to borrow" [ref=e35]
+      - button "Borrow" [ref=e36]
+    - generic [ref=e37]:
+      - generic [ref=e38]:
+        - text: USDC to repay
+        - spinbutton "USDC to repay" [ref=e39]
+      - button "Repay" [ref=e40]
+      - button "Repay all" [ref=e41]
+    - generic [ref=e42]:
+      - generic [ref=e43]:
+        - text: mAAPL to withdraw
+        - spinbutton "mAAPL to withdraw" [ref=e44]
+      - button "Withdraw" [ref=e45]
+    - generic [ref=e46]:
+      - generic [ref=e47]:
+        - text: Liquidate address
+        - textbox "Liquidate address" [ref=e48]:
+          - /placeholder: 0x…
+      - generic [ref=e49]:
+        - text: USDC to repay for them
+        - spinbutton "USDC to repay for them" [ref=e50]
+      - button "Liquidate" [ref=e51]
+    - paragraph
+  - generic [ref=e52]:
+    - heading "Stress scenario — overnight gap + paused transfers" [level=2] [ref=e53]
+    - paragraph [ref=e54]: "Stock markets aren’t always liquid: prices gap overnight, and collateral transfers can pause. These buttons move the mock price feed and pause the mock token (testnet only; only the mock owner’s wallet can call them)."
+    - button "Simulate overnight gap −30%" [ref=e55]
+    - button "Restore price to $250" [ref=e56]
+    - button "Pause transfers" [ref=e57]
+    - button "Unpause transfers" [ref=e58]
+    - paragraph
+  - paragraph [ref=e59]: Borrowing avoids a sale but adds debt and liquidation risk. If the stock falls ~30% from $250, a position borrowed at max LTV becomes liquidatable — and if transfers are paused at the same time, nobody can liquidate it until they resume.
+  - button "Connect wallet" [ref=e60]

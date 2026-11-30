@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>stonk-lend — stock-backed loans on Base Sepolia</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>stonk-lend</h1>
+      <p class="sub">Borrow stablecoins against a tokenized stock. Base Sepolia testnet only — no real funds.</p>
+      <p id="status">Fill in <code>.env</code> with the deployed contract addresses, then run <code>npm run dev</code>.</p>
+      <p id="paused" class="warn" hidden>⚠ Collateral transfers are PAUSED. Deposit, borrow, withdraw and liquidation are all blocked until transfers resume. Repay still works.</p>
+
+      <section>
+        <h2>Market</h2>
+        <dl id="market">
+          <div><dt>Collateral</dt><dd id="m-stock">—</dd></div>
+          <div><dt>Stock price (feed)</dt><dd id="m-price">—</dd></div>
+          <div><dt>Max LTV</dt><dd>50%</dd></div>
+          <div><dt>Liquidation threshold</dt><dd>65%</dd></div>
+          <div><dt>Interest rate</dt><dd>5% APR (simple)</dd></div>
+          <div><dt>Liquidation bonus</dt><dd>5%</dd></div>
+        </dl>
+      </section>
+
+      <section id="position" hidden>
+        <h2>Your position</h2>
+        <dl>
+          <div><dt>Collateral deposited</dt><dd id="p-collateral">—</dd></div>
+          <div><dt>Collateral value</dt><dd id="p-value">—</dd></div>
+          <div><dt>Debt (principal)</dt><dd id="p-principal">—</dd></div>
+          <div><dt>Interest accrued</dt><dd id="p-interest">—</dd></div>
+          <div><dt>Total owed</dt><dd id="p-debt">—</dd></div>
+          <div><dt>Max you can still borrow</dt><dd id="p-maxborrow">—</dd></div>
+          <div><dt>Liquidation price</dt><dd id="p-liqprice">—</dd></div>
+          <div><dt>Health factor</dt><dd id="p-hf">—</dd></div>
+        </dl>
+        <div class="bar"><div id="hfbar"></div></div>
+        <p class="sub" id="hf-note">Health factor 1.00 = liquidatable. Below 1.00 anyone may liquidate you.</p>
+      </section>
+
+      <section>
+        <h2>Deposit → borrow → repay → withdraw</h2>
+        <div class="row">
+          <label>mAAPL to deposit <input id="in-deposit" type="number" min="0" step="any" placeholder="10" /></label>
+          <button id="btn-deposit" type="button">Deposit</button>
+        </div>
+        <div class="row">
+          <label>USDC to borrow <input id="in-borrow" type="number" min="0" step="any" placeholder="500" /></label>
+          <button id="btn-borrow" type="button">Borrow</button>
+        </div>
+        <div class="row">
+          <label>USDC to repay <input id="in-repay" type="number" min="0" step="any" placeholder="500" /></label>
+          <button id="btn-repay" type="button">Repay</button>
+          <button id="btn-repay-all" type="button">Repay all</button>
+        </div>
+        <div class="row">
+          <label>mAAPL to withdraw <input id="in-withdraw" type="number" min="0" step="any" placeholder="10" /></label>
+          <button id="btn-withdraw" type="button">Withdraw</button>
+        </div>
+        <div class="row">
+          <label>Liquidate address <input id="in-liq-user" type="text" placeholder="0x…" /></label>
+          <label>USDC to repay for them <input id="in-liq-amount" type="number" min="0" step="any" placeholder="500" /></label>
+          <button id="btn-liquidate" type="button">Liquidate</button>
+        </div>
+        <p id="tx"></p>
+      </section>
+
+      <section>
+        <h2>Stress scenario — overnight gap + paused transfers</h2>
+        <p class="sub">Stock markets aren’t always liquid: prices gap overnight, and collateral transfers can pause. These buttons move the mock price feed and pause the mock token (testnet only; only the mock owner’s wallet can call them).</p>
+        <button id="btn-gap" type="button">Simulate overnight gap −30%</button>
+        <button id="btn-restore" type="button">Restore price to $250</button>
+        <button id="btn-pause" type="button">Pause transfers</button>
+        <button id="btn-unpause" type="button">Unpause transfers</button>
+        <p id="stress"></p>
+      </section>
+
+      <p class="sub">Borrowing avoids a sale but adds debt and liquidation risk. If the stock falls ~30% from $250, a position borrowed at max LTV becomes liquidatable — and if transfers are paused at the same time, nobody can liquidate it until they resume.</p>
+      <button id="connect" type="button">Connect wallet</button>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
