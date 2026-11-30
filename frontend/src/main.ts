@@ -90,16 +90,10 @@ async function load() {
   ]);
   faucetStockBalance.textContent = `${formatEther(stockBalance)} mAAPL`;
   faucetUsdcBalance.textContent = `${formatUnits(usdcBalance, 6)} mUSDC`;
-  const [, principal, interest, hf] = await read<[bigint, bigint, bigint, bigint]>(
-    lendAddress, stonkLendAbi, "getPosition", [account],
+  const [stockCollateral, value, principal, interest, debt, hf, maxBorrow] = await read<[bigint, bigint, bigint, bigint, bigint, bigint, bigint]>(
+    lendAddress, stonkLendAbi, "getMarketPosition", [account],
   );
-  const [stockCollateral, value, maxBorrow, liqPrice, debt] = await Promise.all([
-    read<bigint>(lendAddress, stonkLendAbi, "getCollateralBalance", [account, stockAddress]),
-    read<bigint>(lendAddress, stonkLendAbi, "collateralValue", [account]),
-    read<bigint>(lendAddress, stonkLendAbi, "maxBorrowable", [account]),
-    read<bigint>(lendAddress, stonkLendAbi, "liquidationPrice", [account]),
-    read<bigint>(lendAddress, stonkLendAbi, "debtWithInterest", [account]),
-  ]);
+  const liqPrice = await read<bigint>(lendAddress, stonkLendAbi, "liquidationPrice", [account]);
 
   set("p-collateral", `${formatEther(stockCollateral)} mAAPL`);
   set("p-value", usd6(value));
@@ -234,14 +228,6 @@ bind("btn-withdraw", async () => {
   if (!/^0x[0-9a-fA-F]{40}$/.test(token)) throw new Error("Enter a valid registered token address.");
   await writeLend("withdraw", [token, await tokenAmount("in-withdraw", token)]);
 });
-bind("btn-liquidate", async () => {
-  const target = (document.getElementById("in-liq-user") as HTMLInputElement).value as Address;
-  const amt = amount("in-liq-amount", 6);
-  if (!/^0x[0-9a-fA-F]{40}$/.test(target)) throw new Error("Enter a valid address to liquidate.");
-  await ensureAllowance(usdcAddress!, amt);
-  await writeLend("liquidate", [target, amt]);
-});
-
 // Stress scenario: move the mock feed and pause the mock token.
 // Only the mock owner's wallet can call these — anyone else gets a revert.
 bind("btn-gap", async () => {

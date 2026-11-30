@@ -26,7 +26,7 @@ contract Deploy is Script {
 
         usdc.mint(msg.sender, 100_000e6);
         usdc.approve(address(lend), 100_000e6);
-        lend.fundPool(100_000e6);
+        lend.fundMarket(100_000e6);
         stock.mint(msg.sender, 10_000 ether);
         vm.stopBroadcast();
 

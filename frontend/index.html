@@ -11,7 +11,7 @@
       <h1>stonk-lend</h1>
       <p class="sub">Borrow stablecoins against a tokenized stock. Base Sepolia testnet only — no real funds.</p>
       <p id="status">Fill in <code>.env</code> with the deployed contract addresses, then run <code>npm run dev</code>.</p>
-      <p id="paused" class="warn" hidden>⚠ Collateral transfers are PAUSED. Deposit, borrow, withdraw and liquidation are all blocked until transfers resume. Repay still works.</p>
+      <p id="paused" class="warn" hidden>⚠ This market's collateral transfers are PAUSED. Deposit, borrow and withdraw are blocked until transfers resume. Repay still works.</p>
 
       <section>
         <h2>Market</h2>
@@ -28,8 +28,8 @@
       <section id="position" hidden>
         <h2>Your position</h2>
         <dl>
-          <div><dt>mAAPL deposited</dt><dd id="p-collateral">—</dd></div>
-          <div><dt>Total basket value</dt><dd id="p-value">—</dd></div>
+          <div><dt>Eligible asset deposited</dt><dd id="p-collateral">—</dd></div>
+          <div><dt>Market collateral value</dt><dd id="p-value">—</dd></div>
           <div><dt>Debt (principal)</dt><dd id="p-principal">—</dd></div>
           <div><dt>Interest accrued</dt><dd id="p-interest">—</dd></div>
           <div><dt>Total owed</dt><dd id="p-debt">—</dd></div>
@@ -61,11 +61,6 @@
           <label>Collateral token <input id="in-withdraw-token" type="text" placeholder="Registered token address" /></label>
           <label>Token amount <input id="in-withdraw" type="number" min="0" step="any" placeholder="10" /></label>
           <button id="btn-withdraw" type="button">Withdraw</button>
-        </div>
-        <div class="row">
-          <label>Liquidate address <input id="in-liq-user" type="text" placeholder="0x…" /></label>
-          <label>USDC to repay for them <input id="in-liq-amount" type="number" min="0" step="any" placeholder="500" /></label>
-          <button id="btn-liquidate" type="button">Liquidate</button>
         </div>
         <p id="tx"></p>
       </section>
@@ -100,7 +95,7 @@
         <p id="faucet-status"></p>
       </section>
 
-      <p class="sub">Borrowing avoids a sale but adds debt and liquidation risk. If the stock falls ~30% from $250, a position borrowed at max LTV becomes liquidatable — and if transfers are paused at the same time, nobody can liquidate it until they resume.</p>
+      <p class="sub">Borrowing avoids a sale but adds debt and liquidation risk. This prototype exposes one isolated market: collateral, oracle, debt and liquidity are scoped to this eligible asset.</p>
       <button id="connect" type="button">Connect wallet</button>
       <button id="disconnect" type="button" hidden>Disconnect wallet</button>
     </main>
