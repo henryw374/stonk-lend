@@ -13,17 +13,20 @@ import {MockPriceFeed} from "../src/MockPriceFeed.sol";
 ///   forge script script/Deploy.s.sol --rpc-url $SEPOLIA_RPC_URL \
 ///     --private-key $PRIVATE_KEY --broadcast --verify \
 ///     --etherscan-api-key $BASESCAN_API_KEY
-/// Deploys the mocks + StonkLend, funds the pool with 100,000 mock USDC and
-/// mints 10,000 mock mAAPL to the deployer for demoing. The deployer owns
-/// the mocks, so it can also run script/Stress.s.sol afterwards.
+/// Deploys two isolated mock markets, funds each with 100,000 mock USDC and
+/// mints demo collateral for both markets. The deployer owns the mocks, so it
+/// can also run script/Stress.s.sol afterwards.
 /// Never use a mainnet key or real funds with this script.
 contract Deploy is Script {
     function run() external {
         vm.startBroadcast();
         MockPriceFeed feed = new MockPriceFeed(250e8); // mAAPL starts at $250
+        MockPriceFeed secondFeed = new MockPriceFeed(100e8); // mTSLA starts at $100
         MockStockToken stock = new MockStockToken();
+        MockStockToken secondStock = new MockStockToken();
         MockUSDC usdc = new MockUSDC();
         StonkLend lend = new StonkLend(address(stock), address(usdc), address(feed));
+        StonkLend secondLend = new StonkLend(address(secondStock), address(usdc), address(secondFeed));
         AssetDiscoveryRegistry registry = new AssetDiscoveryRegistry(2 days);
         bytes32 discoveryId = keccak256("coinbase:mAAPL");
         registry.recordDiscovery(
@@ -35,17 +38,33 @@ contract Deploy is Script {
         );
         registry.approveAsset(address(stock), address(feed));
         registry.activateMarket(address(stock), address(lend));
+        bytes32 secondDiscoveryId = keccak256("coinbase:mTSLA");
+        registry.recordDiscovery(
+            secondDiscoveryId,
+            address(secondStock),
+            "mTSLA",
+            "Mock Tokenized TSLA",
+            "testnet://mock-mTSLA"
+        );
+        registry.approveAsset(address(secondStock), address(secondFeed));
+        registry.activateMarket(address(secondStock), address(secondLend));
 
-        usdc.mint(msg.sender, 100_000e6);
+        usdc.mint(msg.sender, 200_000e6);
         usdc.approve(address(lend), 100_000e6);
         lend.fundMarket(100_000e6);
+        usdc.approve(address(secondLend), 100_000e6);
+        secondLend.fundMarket(100_000e6);
         stock.mint(msg.sender, 10_000 ether);
+        secondStock.mint(msg.sender, 10_000 ether);
         vm.stopBroadcast();
 
         console.log("MockPriceFeed (mAAPL $250):", address(feed));
+        console.log("MockPriceFeed (mTSLA $100):", address(secondFeed));
         console.log("MockStockToken (mAAPL):", address(stock));
+        console.log("MockStockToken (mTSLA):", address(secondStock));
         console.log("MockUSDC:", address(usdc));
         console.log("StonkLend:", address(lend));
+        console.log("StonkLend (mTSLA):", address(secondLend));
         console.log("AssetDiscoveryRegistry:", address(registry));
         console.log("Deployer (owns the mocks):", msg.sender);
     }

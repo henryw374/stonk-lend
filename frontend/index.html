@@ -11,6 +11,11 @@
       <h1>stonk-lend</h1>
       <p class="sub">Borrow stablecoins against a tokenized stock. Base Sepolia testnet only — no real funds.</p>
       <p id="status">Fill in <code>.env</code> with the deployed contract addresses, then run <code>npm run dev</code>.</p>
+      <section>
+        <h2>Isolated Market</h2>
+        <label>Market <select id="market-select" hidden></select></label>
+        <p class="sub">Every view and action below is scoped to the selected Eligible Asset. Switching markets refreshes the position, liquidity, rate, impairment, auction, and governance state.</p>
+      </section>
       <p id="paused" class="warn" hidden>⚠ This market's collateral transfers are PAUSED. Deposit, borrow and withdraw are blocked until transfers resume. Repay still works.</p>
       <section id="market-state">
         <h2>Market safety state</h2>
