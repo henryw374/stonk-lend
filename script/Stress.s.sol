@@ -12,9 +12,9 @@ import {MockPriceFeed} from "../src/MockPriceFeed.sol";
 ///   forge script script/Stress.s.sol --rpc-url $SEPOLIA_RPC_URL \
 ///     --private-key $PRIVATE_KEY --broadcast
 /// Drops mAAPL from $250 to $175 (-30%) and pauses mAAPL transfers. After
-/// this, positions borrowed at max LTV are liquidatable — but liquidation
-/// itself is blocked while transfers are paused, which is the point of the
-/// demo. Run script/Unstress.s.sol to restore the price and unpause.
+/// this, positions borrowed at max LTV become unsafe and collateral actions
+/// are blocked while transfers are paused. Run script/Unstress.s.sol to
+/// restore the price and unpause.
 /// Testnet only.
 contract Stress is Script {
     function run() external {
@@ -25,7 +25,7 @@ contract Stress is Script {
         stock.pause();
         vm.stopBroadcast();
         console.log("Price dropped to $175 (-30%). mAAPL transfers PAUSED.");
-        console.log("Borrowers at max LTV are now liquidatable, but liquidate()");
-        console.log("reverts while paused. Restore with script/Unstress.s.sol.");
+        console.log("Borrowers at max LTV are now unsafe while collateral is paused.");
+        console.log("Restore with script/Unstress.s.sol.");
     }
 }
