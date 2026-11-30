@@ -8,6 +8,14 @@ import {MockUSDC} from "../src/MockUSDC.sol";
 import {MockPriceFeed} from "../src/MockPriceFeed.sol";
 
 contract StonkLendTest is Test {
+    event AuctionSettled(
+        uint256 indexed auctionId,
+        address indexed borrower,
+        address indexed liquidator,
+        uint256 collateralAmount,
+        uint256 payment
+    );
+
     StonkLend public market;
     MockStockToken public stock;
     MockUSDC public usdc;
@@ -357,6 +365,137 @@ contract StonkLendTest is Test {
         invalidatingFeed.setInvalid(false);
         secondMarket.recoverMarket();
         assertEq(uint8(secondMarket.marketState()), uint8(StonkLend.MarketState.Active));
+    }
+
+    function testHealthyPositionCannotStartDutchAuction() public {
+        vm.prank(borrower);
+        market.deposit(10 ether);
+        vm.prank(borrower);
+        market.borrow(500e6);
+
+        vm.expectRevert(StonkLend.PositionHealthy.selector);
+        market.startAuction(borrower, 1 ether);
+    }
+
+    function testDutchAuctionProgressesAndSupportsPartialFill() public {
+        vm.startPrank(borrower);
+        market.deposit(10 ether);
+        market.borrow(1_250e6);
+        vm.stopPrank();
+        feed.setPrice(175e8);
+
+        address liquidator = makeAddr("liquidator");
+        usdc.mint(liquidator, 2_000e6);
+        vm.startPrank(liquidator);
+        usdc.approve(address(market), type(uint256).max);
+        uint256 auctionId = market.startAuction(borrower, 10 ether);
+        (,,, , uint256 startPrice,,,, uint256 currentPrice,) = market.getAuction(auctionId);
+        assertEq(startPrice, 175e8);
+        assertEq(currentPrice, 175e8);
+        vm.warp(block.timestamp + market.auctionDuration() / 2);
+        assertLt(market.auctionPrice(auctionId), startPrice);
+        vm.stopPrank();
+        feed.setPrice(175e8);
+        vm.startPrank(liquidator);
+        uint256 collateralBefore = stock.balanceOf(liquidator);
+        uint256 debtBefore = market.debtWithInterest(borrower);
+        market.buyAuction(auctionId, 1 ether);
+        vm.stopPrank();
+
+        assertGt(stock.balanceOf(liquidator), collateralBefore);
+        assertLt(market.debtWithInterest(borrower), debtBefore);
+        assertEq(market.getCollateralBalance(borrower), 9 ether);
+    }
+
+    function testDutchAuctionFullFillCannotExceedDebtAndEmitsSettlement() public {
+        vm.startPrank(borrower);
+        market.deposit(10 ether);
+        market.borrow(1_250e6);
+        vm.stopPrank();
+        feed.setPrice(175e8);
+
+        address liquidator = makeAddr("liquidator");
+        usdc.mint(liquidator, 2_000e6);
+        vm.startPrank(liquidator);
+        usdc.approve(address(market), type(uint256).max);
+        uint256 auctionId = market.startAuction(borrower, 10 ether);
+        uint256 priceNow = market.auctionPrice(auctionId);
+        uint256 debt = market.debtWithInterest(borrower);
+        uint256 collateralToBuy = (debt * 100 * 1e18) / priceNow;
+        vm.expectEmit(true, true, true, true, address(market));
+        emit AuctionSettled(auctionId, borrower, liquidator, collateralToBuy, debt);
+        market.buyAuction(auctionId, collateralToBuy);
+        vm.stopPrank();
+
+        (,,,,,,,,, bool active) = market.getAuction(auctionId);
+        assertFalse(active);
+        assertEq(market.debtWithInterest(borrower), 0);
+    }
+
+    function testAuctionRejectsOverpaymentWithoutMovingCollateral() public {
+        vm.startPrank(borrower);
+        market.deposit(10 ether);
+        market.borrow(1_250e6);
+        vm.stopPrank();
+        feed.setPrice(175e8);
+
+        address liquidator = makeAddr("liquidator");
+        usdc.mint(liquidator, 2_000e6);
+        vm.startPrank(liquidator);
+        usdc.approve(address(market), type(uint256).max);
+        uint256 auctionId = market.startAuction(borrower, 10 ether);
+        uint256 collateralBefore = market.getCollateralBalance(borrower);
+        vm.expectRevert(StonkLend.AuctionBoundsExceeded.selector);
+        market.buyAuction(auctionId, 10 ether);
+        vm.stopPrank();
+
+        assertEq(market.getCollateralBalance(borrower), collateralBefore);
+    }
+
+    function testExpiredAuctionCannotSettle() public {
+        vm.startPrank(borrower);
+        market.deposit(10 ether);
+        market.borrow(1_250e6);
+        vm.stopPrank();
+        feed.setPrice(175e8);
+
+        address liquidator = makeAddr("liquidator");
+        usdc.mint(liquidator, 2_000e6);
+        vm.startPrank(liquidator);
+        usdc.approve(address(market), type(uint256).max);
+        uint256 auctionId = market.startAuction(borrower, 1 ether);
+        vm.warp(block.timestamp + market.auctionDuration());
+        vm.expectRevert(StonkLend.AuctionHasExpired.selector);
+        market.buyAuction(auctionId, 1 ether);
+        vm.stopPrank();
+
+        market.expireAuction(auctionId);
+        (,,,,,,,,, bool active) = market.getAuction(auctionId);
+        assertFalse(active);
+    }
+
+    function testImpairedMarketBlocksAuctionSettlementAtomically() public {
+        vm.startPrank(borrower);
+        market.deposit(10 ether);
+        market.borrow(1_250e6);
+        vm.stopPrank();
+        feed.setPrice(175e8);
+
+        address liquidator = makeAddr("liquidator");
+        usdc.mint(liquidator, 2_000e6);
+        vm.startPrank(liquidator);
+        usdc.approve(address(market), type(uint256).max);
+        uint256 auctionId = market.startAuction(borrower, 1 ether);
+        vm.stopPrank();
+
+        stock.pause();
+        uint256 collateralBefore = market.getCollateralBalance(borrower);
+        uint256 debtBefore = market.debtWithInterest(borrower);
+        vm.prank(liquidator);
+        vm.expectRevert(StonkLend.AuctionSettlementBlocked.selector);
+        market.buyAuction(auctionId, 1 ether);
+        assertEq(market.getCollateralBalance(borrower), collateralBefore);
+        assertEq(market.debtWithInterest(borrower), debtBefore);
     }
 }
 

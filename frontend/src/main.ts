@@ -171,6 +171,26 @@ async function load() {
   document.getElementById("liquidity")!.hidden = false;
   document.getElementById("position")!.hidden = false;
 
+  const activeAuctionId = await read<bigint>(lendAddress, stonkLendAbi, "activeAuctionId", [account]);
+  if (activeAuctionId === 0n) {
+    set("a-status", "No active auction");
+    set("a-borrower", "—");
+    set("a-collateral", "—");
+    set("a-debt", "—");
+    set("a-price", "—");
+    set("a-expiry", "—");
+  } else {
+    const auction = await read<[Address, bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint, boolean]>(
+      lendAddress, stonkLendAbi, "getAuction", [activeAuctionId],
+    );
+    set("a-status", auction[9] ? `Active (#${activeAuctionId})` : "Closed");
+    set("a-borrower", auction[0]);
+    set("a-collateral", `${formatEther(auction[2])} mAAPL`);
+    set("a-debt", usd6(auction[3]));
+    set("a-price", `$${formatUnits(auction[8], 8)}`);
+    set("a-expiry", new Date(Number(auction[6]) * 1000).toLocaleString());
+  }
+
   const bar = document.getElementById("hfbar")!;
   if (hf === MAX_UINT) {
     bar.style.width = "100%";
@@ -304,6 +324,40 @@ bind("btn-withdraw", async () => {
 });
 bind("btn-recover", async () => {
   await writeLend("recoverMarket", []);
+});
+bind("btn-start-auction", async () => {
+  const borrowerInput = (document.getElementById("in-auction-borrower") as HTMLInputElement).value;
+  const borrowerAddress = (borrowerInput || account) as Address;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(borrowerAddress)) throw new Error("Enter a valid borrower address.");
+  const collateral = await tokenAmount("in-auction-collateral", stockAddress!);
+  await writeLend("startAuction", [borrowerAddress, collateral]);
+});
+bind("btn-buy-auction", async () => {
+  const borrowerAddress = (document.getElementById("in-auction-borrower") as HTMLInputElement).value as Address;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(borrowerAddress)) throw new Error("Enter a valid borrower address.");
+  const client = createPublicClient({ chain: baseSepolia, transport: http(rpcUrl!) });
+  const auctionId = (await client.readContract({
+    address: lendAddress!, abi: stonkLendAbi, functionName: "activeAuctionId", args: [borrowerAddress],
+  })) as bigint;
+  if (auctionId === 0n) throw new Error("Enter a borrower with an active auction first.");
+  const collateral = await tokenAmount("in-auction-buy", stockAddress!);
+  const auction = (await client.readContract({
+    address: lendAddress!, abi: stonkLendAbi, functionName: "getAuction", args: [auctionId],
+  })) as readonly [Address, bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint, boolean];
+  const price = auction[8];
+  const payment = (collateral * price) / 10n ** 18n / 100n;
+  await ensureAllowance(usdcAddress!, payment);
+  await writeLend("buyAuction", [auctionId, collateral]);
+});
+bind("btn-expire-auction", async () => {
+  const borrowerAddress = (document.getElementById("in-auction-borrower") as HTMLInputElement).value as Address;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(borrowerAddress)) throw new Error("Enter a valid borrower address.");
+  const client = createPublicClient({ chain: baseSepolia, transport: http(rpcUrl!) });
+  const auctionId = (await client.readContract({
+    address: lendAddress!, abi: stonkLendAbi, functionName: "activeAuctionId", args: [borrowerAddress],
+  })) as bigint;
+  if (auctionId === 0n) throw new Error("No active auction for that borrower.");
+  await writeLend("expireAuction", [auctionId]);
 });
 // Stress scenario: move the mock feed and pause the mock token.
 // Only the mock owner's wallet can call these — anyone else gets a revert.

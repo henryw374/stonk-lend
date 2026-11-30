@@ -96,6 +96,21 @@ contract StonkLend is Ownable, ReentrancyGuard {
     }
 
     mapping(address => Position) public positions;
+    struct Auction {
+        address borrower;
+        uint256 initialCollateral;
+        uint256 collateralRemaining;
+        uint256 debtRemaining;
+        uint256 startPrice;
+        uint256 startTime;
+        uint256 endTime;
+        uint256 maxDiscountBps;
+        bool active;
+    }
+
+    mapping(uint256 => Auction) public auctions;
+    mapping(address => uint256) public activeAuctionId;
+    uint256 public nextAuctionId = 1;
     mapping(address => uint256) public balanceOf;
     uint256 public totalShares;
     uint256 public totalPrincipal;
@@ -133,6 +148,23 @@ contract StonkLend is Ownable, ReentrancyGuard {
     event Borrowed(address indexed borrower, uint256 amount);
     event Repaid(address indexed borrower, uint256 amount);
     event Withdrawn(address indexed borrower, uint256 amount);
+    event AuctionStarted(
+        uint256 indexed auctionId,
+        address indexed borrower,
+        uint256 collateralAmount,
+        uint256 debtAmount,
+        uint256 startPrice,
+        uint256 endTime,
+        uint256 maxDiscountBps
+    );
+    event AuctionSettled(
+        uint256 indexed auctionId,
+        address indexed borrower,
+        address indexed liquidator,
+        uint256 collateralAmount,
+        uint256 payment
+    );
+    event AuctionExpired(uint256 indexed auctionId, address indexed borrower);
 
     error ZeroAmount();
     error ExceedsMaxLTV();
@@ -148,6 +180,14 @@ contract StonkLend is Ownable, ReentrancyGuard {
     error NotRiskGovernance();
     error TimelockNotExpired();
     error NoPendingRiskChange();
+    error PositionHealthy();
+    error AuctionAlreadyActive();
+    error AuctionNotFound();
+    error AuctionNotActive();
+    error AuctionHasExpired();
+    error InvalidAuctionAmount();
+    error AuctionBoundsExceeded();
+    error AuctionSettlementBlocked();
 
     constructor(address asset, address stablecoin, address feed) Ownable(msg.sender) {
         if (asset == address(0) || stablecoin == address(0) || feed == address(0) || asset == stablecoin) {
@@ -437,6 +477,146 @@ contract StonkLend is Ownable, ReentrancyGuard {
         capacity = maxBorrowable(borrower);
     }
 
+    // ---- Bounded Dutch Auction liquidation ----
+
+    function startAuction(address borrower, uint256 collateralAmount)
+        external
+        nonReentrant
+        returns (uint256 auctionId)
+    {
+        _syncImpairment();
+        _requireActive();
+        _requireTransfersLive();
+        if (borrower == address(0) || collateralAmount == 0) revert InvalidAuctionAmount();
+        Position storage position = positions[borrower];
+        if (collateralAmount > position.collateral) revert InvalidAuctionAmount();
+        _accrueMarket();
+        _accrue(borrower);
+        if (debtWithInterest(borrower) == 0 || healthFactor(borrower) >= HEALTH_FACTOR_SCALE) {
+            revert PositionHealthy();
+        }
+        uint256 existing = activeAuctionId[borrower];
+        if (existing != 0 && auctions[existing].active) revert AuctionAlreadyActive();
+
+        auctionId = nextAuctionId++;
+        uint256 startPrice = _price();
+        auctions[auctionId] = Auction({
+            borrower: borrower,
+            initialCollateral: collateralAmount,
+            collateralRemaining: collateralAmount,
+            debtRemaining: debtWithInterest(borrower),
+            startPrice: startPrice,
+            startTime: block.timestamp,
+            endTime: block.timestamp + auctionDuration,
+            maxDiscountBps: maxAuctionDiscountBps,
+            active: true
+        });
+        activeAuctionId[borrower] = auctionId;
+        emit AuctionStarted(
+            auctionId,
+            borrower,
+            collateralAmount,
+            debtWithInterest(borrower),
+            startPrice,
+            block.timestamp + auctionDuration,
+            maxAuctionDiscountBps
+        );
+    }
+
+    function auctionPrice(uint256 auctionId) public view returns (uint256) {
+        Auction storage auction = auctions[auctionId];
+        if (auction.borrower == address(0)) revert AuctionNotFound();
+        if (block.timestamp <= auction.startTime) return auction.startPrice;
+        uint256 elapsed = block.timestamp >= auction.endTime ? auction.endTime - auction.startTime : block.timestamp - auction.startTime;
+        uint256 duration = auction.endTime - auction.startTime;
+        uint256 discount = (auction.maxDiscountBps * elapsed) / duration;
+        return (auction.startPrice * (10_000 - discount)) / 10_000;
+    }
+
+    function getAuction(uint256 auctionId)
+        external
+        view
+        returns (
+            address borrower,
+            uint256 initialCollateral,
+            uint256 collateralRemaining,
+            uint256 debtRemaining,
+            uint256 startPrice,
+            uint256 startTime,
+            uint256 endTime,
+            uint256 maxDiscountBps,
+            uint256 currentPrice,
+            bool active
+        )
+    {
+        Auction storage auction = auctions[auctionId];
+        if (auction.borrower == address(0)) revert AuctionNotFound();
+        borrower = auction.borrower;
+        initialCollateral = auction.initialCollateral;
+        collateralRemaining = auction.collateralRemaining;
+        debtRemaining = auction.debtRemaining;
+        startPrice = auction.startPrice;
+        startTime = auction.startTime;
+        endTime = auction.endTime;
+        maxDiscountBps = auction.maxDiscountBps;
+        currentPrice = auctionPrice(auctionId);
+        active = auction.active;
+    }
+
+    function buyAuction(uint256 auctionId, uint256 collateralAmount) external nonReentrant {
+        Auction storage auction = auctions[auctionId];
+        if (auction.borrower == address(0)) revert AuctionNotFound();
+        if (!auction.active) revert AuctionNotActive();
+        if (block.timestamp >= auction.endTime) revert AuctionHasExpired();
+        if (_detectedImpairment() != ImpairmentReason.None || marketState != MarketState.Active) {
+            revert AuctionSettlementBlocked();
+        }
+        if (collateralAmount == 0 || collateralAmount > auction.collateralRemaining) {
+            revert InvalidAuctionAmount();
+        }
+        _accrueMarket();
+        _accrue(auction.borrower);
+        Position storage position = positions[auction.borrower];
+        uint256 debt = debtWithInterest(auction.borrower);
+        if (debt == 0 || healthFactor(auction.borrower) >= HEALTH_FACTOR_SCALE) revert AuctionNotActive();
+        uint256 priceNow = auctionPrice(auctionId);
+        uint256 payment = _valueUsdcAtPrice(collateralAmount, priceNow);
+        if (payment == 0) revert InvalidAuctionAmount();
+        if (payment > debt) revert AuctionBoundsExceeded();
+        if (debt - payment <= 1) payment = debt;
+
+        position.collateral -= collateralAmount;
+        _applyLiquidationPayment(position, payment);
+        auction.collateralRemaining -= collateralAmount;
+        auction.debtRemaining = debt - payment;
+        canonicalStablecoin.safeTransferFrom(msg.sender, address(this), payment);
+        eligibleAsset.safeTransfer(msg.sender, collateralAmount);
+
+        if (auction.debtRemaining == 0 || auction.collateralRemaining == 0 || healthFactor(auction.borrower) >= HEALTH_FACTOR_SCALE) {
+            auction.active = false;
+            activeAuctionId[auction.borrower] = 0;
+        }
+        emit AuctionSettled(auctionId, auction.borrower, msg.sender, collateralAmount, payment);
+    }
+
+    function expireAuction(uint256 auctionId) external {
+        Auction storage auction = auctions[auctionId];
+        if (auction.borrower == address(0)) revert AuctionNotFound();
+        if (!auction.active) revert AuctionNotActive();
+        if (block.timestamp < auction.endTime) revert TimelockNotExpired();
+        auction.active = false;
+        activeAuctionId[auction.borrower] = 0;
+        emit AuctionExpired(auctionId, auction.borrower);
+    }
+
+    function _applyLiquidationPayment(Position storage position, uint256 payment) internal {
+        uint256 toInterest = payment > position.interest ? position.interest : payment;
+        position.interest -= toInterest;
+        uint256 toPrincipal = payment - toInterest;
+        position.principal -= toPrincipal;
+        totalPrincipal -= toPrincipal;
+    }
+
     // ---- Borrower lifecycle ----
 
     function deposit(uint256 amount) external nonReentrant {
@@ -576,6 +756,13 @@ contract StonkLend is Ownable, ReentrancyGuard {
 
     function _valueUsdc(uint256 amount) internal view returns (uint256) {
         return _valueUsd8(amount) / 100;
+    }
+
+    function _valueUsdcAtPrice(uint256 amount, uint256 priceAtOracleDecimals) internal view returns (uint256) {
+        uint256 valueAtOracleDecimals = Math.mulDiv(amount, priceAtOracleDecimals, 10 ** assetDecimals);
+        if (oracleDecimals > 8) valueAtOracleDecimals /= 10 ** (oracleDecimals - 8);
+        else valueAtOracleDecimals *= 10 ** (8 - oracleDecimals);
+        return valueAtOracleDecimals / 100;
     }
 
     function _valueUsd8(uint256 amount) internal view returns (uint256) {
