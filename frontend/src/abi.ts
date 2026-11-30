@@ -270,6 +270,42 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "badDebt",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "badDebtRecoveryStatus",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "outstanding",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "recovered",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "state",
+        "type": "uint8",
+        "internalType": "enum StonkLend.MarketState"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "balanceOf",
     "inputs": [
       {
@@ -1078,6 +1114,19 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "recoverBadDebt",
+    "inputs": [
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "recoverMarket",
     "inputs": [],
     "outputs": [],
@@ -1223,6 +1272,32 @@ export const stonkLendAbi = [
   {
     "type": "function",
     "name": "totalAssets",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "totalBadDebtRecorded",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "totalBadDebtRecovered",
     "inputs": [],
     "outputs": [
       {
@@ -1440,6 +1515,62 @@ export const stonkLendAbi = [
       },
       {
         "name": "maxDiscountBps",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "BadDebtRecorded",
+    "inputs": [
+      {
+        "name": "auctionId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "borrower",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "collateralRemaining",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "BadDebtRecovered",
+    "inputs": [
+      {
+        "name": "payer",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "remaining",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
@@ -1838,6 +1969,11 @@ export const stonkLendAbi = [
   },
   {
     "type": "error",
+    "name": "BadDebtRecoveryExceeded",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "CollateralTransfersPaused",
     "inputs": []
   },
@@ -1869,6 +2005,11 @@ export const stonkLendAbi = [
   {
     "type": "error",
     "name": "MarketNotActive",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NoBadDebtToRecover",
     "inputs": []
   },
   {
@@ -1954,7 +2095,7 @@ export const stonkLendAbi = [
     "name": "ZeroAmount",
     "inputs": []
   }
-] as const;
+];
 
 export const mockStockAbi = [
   {

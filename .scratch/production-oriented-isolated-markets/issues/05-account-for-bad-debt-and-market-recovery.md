@@ -4,13 +4,13 @@
 
 **Blocked by:** 02: Add Liquidity Provider claims and utilization-based rates; 03: Add Impaired Market states and safe recovery; 04: Add bounded Dutch Auction liquidation.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An unsuccessful or insufficient auction records residual Bad Debt explicitly in the affected market.
-- [ ] Bad Debt is included in market accounting and cannot alter unrelated markets' collateral, liquidity, debt, or claims.
-- [ ] Market views and events expose the amount, origin, and state of Bad Debt.
-- [ ] Liquidity Provider claims reflect the defined market-local loss treatment without hidden balance changes.
-- [ ] The market enters an appropriate recovery state and gates actions according to the recovery policy.
-- [ ] Recovery actions are bounded, auditable, and cannot arbitrarily remove Borrower collateral or Liquidity Provider claims.
-- [ ] The frontend distinguishes ordinary liquidation loss, Bad Debt, and active recovery status.
-- [ ] Foundry integration tests cover auction shortfall, market-local accounting, unaffected markets, recovery transitions, and rounding.
+- [x] An unsuccessful or insufficient auction records residual Bad Debt explicitly in the affected market.
+- [x] Bad Debt is included in market accounting and cannot alter unrelated markets' collateral, liquidity, debt, or claims.
+- [x] Market views and events expose the amount, origin, and state of Bad Debt.
+- [x] Liquidity Provider claims reflect the defined market-local loss treatment without hidden balance changes.
+- [x] The market enters an appropriate recovery state and gates actions according to the recovery policy.
+- [x] Recovery actions are bounded, auditable, and cannot arbitrarily remove Borrower collateral or Liquidity Provider claims.
+- [x] The frontend distinguishes ordinary liquidation loss, Bad Debt, and active recovery status.
+- [x] Foundry integration tests cover auction shortfall, market-local accounting, unaffected markets, recovery transitions, and rounding.

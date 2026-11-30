@@ -15,6 +15,7 @@ contract StonkLendTest is Test {
         uint256 collateralAmount,
         uint256 payment
     );
+    event BadDebtRecovered(address indexed payer, uint256 amount, uint256 remaining);
 
     StonkLend public market;
     MockStockToken public stock;
@@ -496,6 +497,102 @@ contract StonkLendTest is Test {
         market.buyAuction(auctionId, 1 ether);
         assertEq(market.getCollateralBalance(borrower), collateralBefore);
         assertEq(market.debtWithInterest(borrower), debtBefore);
+    }
+
+    function testAuctionShortfallRecordsMarketLocalBadDebtAndEntersRecovery() public {
+        address provider = makeAddr("provider");
+        usdc.mint(provider, 10_000e6);
+        vm.startPrank(provider);
+        usdc.approve(address(market), type(uint256).max);
+        market.supply(10_000e6);
+        vm.stopPrank();
+        market.withdrawLiquidity(100_000e6);
+
+        vm.startPrank(borrower);
+        market.deposit(10 ether);
+        market.borrow(1_250e6);
+        vm.stopPrank();
+        feed.setPrice(1e8);
+
+        address liquidator = makeAddr("liquidator");
+        usdc.mint(liquidator, 1_000e6);
+        vm.startPrank(liquidator);
+        usdc.approve(address(market), type(uint256).max);
+        uint256 auctionId = market.startAuction(borrower, 10 ether);
+        market.buyAuction(auctionId, 10 ether);
+        vm.stopPrank();
+
+        assertEq(market.debtWithInterest(borrower), 0);
+        assertEq(market.badDebt(), 1_240e6);
+        assertEq(market.totalBadDebtRecorded(), 1_240e6);
+        assertEq(market.liquidityClaim(provider), 8_760e6);
+        assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Recovery));
+        (uint256 outstanding,, StonkLend.MarketState state) = market.badDebtRecoveryStatus();
+        assertEq(outstanding, 1_240e6);
+        assertEq(uint8(state), uint8(StonkLend.MarketState.Recovery));
+    }
+
+    function testAuctionExpiryRecordsShortfallWithoutSocializingOtherMarket() public {
+        MockStockToken secondStock = new MockStockToken();
+        MockPriceFeed secondFeed = new MockPriceFeed(250e8);
+        StonkLend secondMarket = new StonkLend(address(secondStock), address(usdc), address(secondFeed));
+        address provider = makeAddr("provider");
+        usdc.mint(provider, 20_000e6);
+        vm.startPrank(provider);
+        usdc.approve(address(market), type(uint256).max);
+        market.supply(10_000e6);
+        usdc.approve(address(secondMarket), type(uint256).max);
+        secondMarket.supply(10_000e6);
+        vm.stopPrank();
+        market.withdrawLiquidity(100_000e6);
+
+        vm.startPrank(borrower);
+        market.deposit(10 ether);
+        market.borrow(1_250e6);
+        vm.stopPrank();
+        feed.setPrice(175e8);
+        address liquidator = makeAddr("liquidator");
+        vm.prank(liquidator);
+        uint256 auctionId = market.startAuction(borrower, 1 ether);
+        vm.warp(block.timestamp + market.auctionDuration());
+        market.expireAuction(auctionId);
+
+        assertGt(market.badDebt(), 0);
+        assertEq(secondMarket.badDebt(), 0);
+        assertEq(secondMarket.liquidityClaim(provider), 10_000e6);
+        assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Recovery));
+    }
+
+    function testBoundedRecoveryRestoresProviderClaimAndActiveState() public {
+        vm.startPrank(borrower);
+        market.deposit(10 ether);
+        market.borrow(1_250e6);
+        vm.stopPrank();
+        feed.setPrice(1e8);
+
+        address liquidator = makeAddr("liquidator");
+        usdc.mint(liquidator, 1_000e6);
+        vm.startPrank(liquidator);
+        usdc.approve(address(market), type(uint256).max);
+        uint256 auctionId = market.startAuction(borrower, 10 ether);
+        market.buyAuction(auctionId, 10 ether);
+        vm.stopPrank();
+
+        uint256 outstanding = market.badDebt();
+        usdc.mint(address(this), outstanding);
+        usdc.approve(address(market), outstanding);
+        vm.expectRevert(StonkLend.BadDebtRecoveryExceeded.selector);
+        market.recoverBadDebt(outstanding + 1);
+        market.recoverBadDebt(1);
+        assertEq(market.badDebt(), outstanding - 1);
+        vm.expectEmit(true, true, true, true, address(market));
+        emit BadDebtRecovered(address(this), outstanding - 1, 0);
+        market.recoverBadDebt(outstanding - 1);
+
+        assertEq(market.badDebt(), 0);
+        assertEq(market.totalBadDebtRecovered(), outstanding);
+        assertEq(market.liquidityClaim(address(this)), 100_000e6);
+        assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Active));
     }
 }
 
