@@ -74,6 +74,9 @@ contract StonkLendTest is Test {
         assertEq(lend.pendingInterest(user1), 2_054_794, "30 days interest");
         assertEq(lend.debtWithInterest(user1), 502_054_794);
 
+        vm.stopPrank();
+        feed.setPrice(int256(PRICE_250));
+        vm.startPrank(user1);
         lend.repay(502_054_794);
         assertEq(lend.debtWithInterest(user1), 0, "fully repaid");
         assertEq(lend.healthFactor(user1), type(uint256).max, "no debt: infinite health");
@@ -128,6 +131,22 @@ contract StonkLendTest is Test {
         vm.stopPrank();
     }
 
+    function testOwnerCanWithdrawUSDCToRecipient() public {
+        address recipient = makeAddr("poolRecipient");
+
+        lend.withdrawUSDC(recipient, 250e6);
+
+        assertEq(usdc.balanceOf(recipient), 250e6);
+        assertEq(usdc.balanceOf(address(lend)), 99_750e6);
+    }
+
+    function testNonOwnerCannotWithdrawUSDC() public {
+        vm.startPrank(user1);
+        vm.expectRevert();
+        lend.withdrawUSDC(user1, 1e6);
+        vm.stopPrank();
+    }
+
     // ---- Interest ----
 
     function testInterestAccruesExactlyOneYear() public {
@@ -146,8 +165,9 @@ contract StonkLendTest is Test {
         vm.startPrank(user1);
         lend.repay(50e6); // covers the interest only
         vm.stopPrank();
+        feed.setPrice(int256(PRICE_250));
         (uint256 coll, uint256 principal, uint256 interest, uint256 hf) = lend.getPosition(user1);
-        assertEq(coll, 10 ether);
+        assertEq(coll, 2_500e6);
         assertEq(principal, 1_000e6, "principal untouched");
         assertEq(interest, 0, "interest cleared");
         assertGt(hf, 1e18, "still healthy");
@@ -186,8 +206,8 @@ contract StonkLendTest is Test {
 
         assertEq(stock.balanceOf(liquidator), 3 ether, "liquidator got 3 mAAPL at 5% discount");
         assertEq(lend.debtWithInterest(user1), 750e6, "user debt fell by 500");
-        (uint256 coll,,,) = lend.getPosition(user1);
-        assertEq(coll, 7 ether, "user kept 7 mAAPL");
+        assertEq(lend.getCollateralBalance(user1, address(stock)), 7 ether, "user kept 7 mAAPL");
+        assertEq(lend.collateralValue(user1), 1_225e6, "user kept $1,225 of collateral");
     }
 
     // ---- Paused collateral transfers ----
@@ -249,6 +269,49 @@ contract StonkLendTest is Test {
         vm.prank(user1);
         lend.borrow(125e6);
         assertEq(lend.liquidationPrice(user1), 19_230_769_230, "liquidation price $192.31");
+    }
+
+    function testBasketAggregatesRegisteredCollateral() public {
+        MockPriceFeed secondFeed = new MockPriceFeed(100e8);
+        MockStockToken secondStock = new MockStockToken();
+        lend.registerCollateral(address(secondStock), address(secondFeed), 1 hours);
+
+        secondStock.mint(user1, 10 ether);
+        vm.startPrank(user1);
+        secondStock.approve(address(lend), type(uint256).max);
+        lend.deposit(address(secondStock), 10 ether);
+        lend.deposit(10 ether);
+        assertEq(lend.collateralValue(user1), 3_500e6, "basket value is combined");
+        assertEq(lend.maxBorrowable(user1), 1_750e6, "LTV uses combined basket value");
+        lend.borrow(1_750e6);
+        vm.stopPrank();
+    }
+
+    function testBasketLiquidationSeizesCollateralProRata() public {
+        MockPriceFeed secondFeed = new MockPriceFeed(100e8);
+        MockStockToken secondStock = new MockStockToken();
+        lend.registerCollateral(address(secondStock), address(secondFeed), 1 hours);
+        secondStock.mint(user1, 10 ether);
+
+        vm.startPrank(user1);
+        stock.approve(address(lend), type(uint256).max);
+        secondStock.approve(address(lend), type(uint256).max);
+        lend.deposit(address(stock), 10 ether);
+        lend.deposit(address(secondStock), 10 ether);
+        lend.borrow(1_750e6);
+        vm.stopPrank();
+
+        feed.setPrice(100e8);
+        secondFeed.setPrice(40e8);
+        assertLt(lend.healthFactor(user1), 1e18, "basket is unhealthy");
+
+        vm.prank(liquidator);
+        lend.liquidate(user1, 500e6);
+
+        assertEq(stock.balanceOf(liquidator), 3.75 ether, "first asset seized pro rata");
+        assertEq(secondStock.balanceOf(liquidator), 3.75 ether, "second asset seized pro rata");
+        assertEq(lend.getCollateralBalance(user1, address(stock)), 6.25 ether);
+        assertEq(lend.getCollateralBalance(user1, address(secondStock)), 6.25 ether);
     }
 
     function testFuzzBorrowWithinLTVAlwaysHealthy(uint256 collateralAmount) public {

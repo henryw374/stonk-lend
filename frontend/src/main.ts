@@ -22,6 +22,15 @@ const status = document.getElementById("status")!;
 const txEl = document.getElementById("tx")!;
 const stressEl = document.getElementById("stress")!;
 const connectBtn = document.getElementById("connect") as HTMLButtonElement;
+const disconnectBtn = document.getElementById("disconnect") as HTMLButtonElement;
+const faucetSection = document.getElementById("faucet")!;
+const faucetStatus = document.getElementById("faucet-status")!;
+const faucetStockBalance = document.getElementById("faucet-stock-balance")!;
+const faucetUsdcBalance = document.getElementById("faucet-usdc-balance")!;
+const faucetStockAmount = document.getElementById("faucet-stock-amount") as HTMLInputElement;
+const faucetUsdcAmount = document.getElementById("faucet-usdc-amount") as HTMLInputElement;
+const faucetStockBtn = document.getElementById("faucet-stock") as HTMLButtonElement;
+const faucetUsdcBtn = document.getElementById("faucet-usdc") as HTMLButtonElement;
 
 const MAX_UINT = (1n << 256n) - 1n;
 let account: Address | undefined;
@@ -40,6 +49,7 @@ function hfText(hf: bigint): string {
 }
 
 async function load() {
+  if (!import.meta.env.DEV) faucetSection.remove();
   if (!rpcUrl || !lendAddress || !stockAddress || !usdcAddress || !feedAddress) {
     status.textContent =
       "Set VITE_BASE_SEPOLIA_RPC_URL and the four contract addresses in frontend/.env, then restart `npm run dev`.";
@@ -49,30 +59,49 @@ async function load() {
   const read = <T>(address: Address, abi: readonly unknown[], functionName: string, args?: unknown[]) =>
     client.readContract({ address, abi: abi as never, functionName: functionName as never, args: args as never }) as Promise<T>;
 
+  faucetSection.hidden = false;
   const [price, paused] = await Promise.all([
     read<bigint>(lendAddress, stonkLendAbi, "price"),
     read<boolean>(stockAddress, mockStockAbi, "paused"),
   ]);
   set("m-stock", "mAAPL — Mock Tokenized AAPL");
   set("m-price", `$${formatUnits(price, 8)}`);
+  const depositTokenInput = document.getElementById("in-deposit-token") as HTMLInputElement;
+  const withdrawTokenInput = document.getElementById("in-withdraw-token") as HTMLInputElement;
+  if (!depositTokenInput.value) depositTokenInput.value = stockAddress;
+  if (!withdrawTokenInput.value) withdrawTokenInput.value = stockAddress;
   document.getElementById("paused")!.hidden = !paused;
 
   if (!account) {
+    connectBtn.hidden = false;
+    disconnectBtn.hidden = true;
+    document.getElementById("position")!.hidden = true;
+    faucetStockBalance.textContent = "Connect wallet";
+    faucetUsdcBalance.textContent = "Connect wallet";
     status.textContent = `Connected to ${lendAddress} on Base Sepolia. Connect a wallet to see your position.`;
     return;
   }
 
-  const [collateral, principal, interest, hf] = await read<[bigint, bigint, bigint, bigint]>(
+  connectBtn.hidden = true;
+  disconnectBtn.hidden = false;
+  const [stockBalance, usdcBalance] = await Promise.all([
+    read<bigint>(stockAddress, mockStockAbi, "balanceOf", [account]),
+    read<bigint>(usdcAddress, mockUsdcAbi, "balanceOf", [account]),
+  ]);
+  faucetStockBalance.textContent = `${formatEther(stockBalance)} mAAPL`;
+  faucetUsdcBalance.textContent = `${formatUnits(usdcBalance, 6)} mUSDC`;
+  const [, principal, interest, hf] = await read<[bigint, bigint, bigint, bigint]>(
     lendAddress, stonkLendAbi, "getPosition", [account],
   );
-  const [value, maxBorrow, liqPrice, debt] = await Promise.all([
+  const [stockCollateral, value, maxBorrow, liqPrice, debt] = await Promise.all([
+    read<bigint>(lendAddress, stonkLendAbi, "getCollateralBalance", [account, stockAddress]),
     read<bigint>(lendAddress, stonkLendAbi, "collateralValue", [account]),
     read<bigint>(lendAddress, stonkLendAbi, "maxBorrowable", [account]),
     read<bigint>(lendAddress, stonkLendAbi, "liquidationPrice", [account]),
     read<bigint>(lendAddress, stonkLendAbi, "debtWithInterest", [account]),
   ]);
 
-  set("p-collateral", `${formatEther(collateral)} mAAPL`);
+  set("p-collateral", `${formatEther(stockCollateral)} mAAPL`);
   set("p-value", usd6(value));
   set("p-principal", usd6(principal));
   set("p-interest", usd6(interest));
@@ -133,6 +162,38 @@ function amount(id: string, decimals: number): bigint {
   return decimals === 18 ? parseEther(raw) : parseUnits(raw, decimals);
 }
 
+async function tokenAmount(id: string, token: Address): Promise<bigint> {
+  const raw = (document.getElementById(id) as HTMLInputElement).value;
+  if (!raw || Number(raw) <= 0) throw new Error("Enter a token amount greater than zero.");
+  const client = createPublicClient({ chain: baseSepolia, transport: http(rpcUrl!) });
+  const decimals = (await client.readContract({
+    address: token,
+    abi: mockUsdcAbi,
+    functionName: "decimals",
+  })) as number;
+  return parseUnits(raw, decimals);
+}
+
+async function mintFromFaucet(token: Address, abi: readonly unknown[], input: HTMLInputElement, label: string, decimals: number) {
+  if (!account) throw new Error("Connect a wallet first.");
+  const raw = input.value;
+  if (!raw || Number(raw) <= 0) throw new Error(`Enter a ${label} amount greater than zero.`);
+  const value = decimals === 18 ? parseEther(raw) : parseUnits(raw, decimals);
+  const wallet = createWalletClient({ chain: baseSepolia, transport: custom(window.ethereum) });
+  const publicClient = createPublicClient({ chain: baseSepolia, transport: http(rpcUrl!) });
+  faucetStatus.textContent = `Minting ${raw} ${label}…`;
+  const hash = await wallet.writeContract({
+    address: token,
+    abi: abi as never,
+    functionName: "mint",
+    args: [account, value],
+    account,
+  });
+  await publicClient.waitForTransactionReceipt({ hash });
+  faucetStatus.textContent = `Minted ${raw} ${label}.`;
+  await load();
+}
+
 function bind(id: string, fn: () => Promise<void>) {
   (document.getElementById(id) as HTMLButtonElement).addEventListener("click", async () => {
     try {
@@ -144,9 +205,11 @@ function bind(id: string, fn: () => Promise<void>) {
 }
 
 bind("btn-deposit", async () => {
-  const amt = amount("in-deposit", 18);
-  await ensureAllowance(stockAddress!, amt);
-  await writeLend("deposit", [amt]);
+  const token = (document.getElementById("in-deposit-token") as HTMLInputElement).value as Address;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(token)) throw new Error("Enter a valid registered token address.");
+  const amt = await tokenAmount("in-deposit", token);
+  await ensureAllowance(token, amt);
+  await writeLend("deposit", [token, amt]);
 });
 bind("btn-borrow", async () => {
   await writeLend("borrow", [amount("in-borrow", 6)]);
@@ -167,7 +230,9 @@ bind("btn-repay-all", async () => {
   await writeLend("repay", [debt]);
 });
 bind("btn-withdraw", async () => {
-  await writeLend("withdraw", [amount("in-withdraw", 18)]);
+  const token = (document.getElementById("in-withdraw-token") as HTMLInputElement).value as Address;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(token)) throw new Error("Enter a valid registered token address.");
+  await writeLend("withdraw", [token, await tokenAmount("in-withdraw", token)]);
 });
 bind("btn-liquidate", async () => {
   const target = (document.getElementById("in-liq-user") as HTMLInputElement).value as Address;
@@ -234,6 +299,28 @@ connectBtn.addEventListener("click", async () => {
     await load();
   } catch (err) {
     txEl.textContent = `Wallet error: ${err instanceof Error ? err.message : String(err)}`;
+  }
+});
+
+disconnectBtn.addEventListener("click", async () => {
+  account = undefined;
+  txEl.textContent = "Wallet disconnected from this app.";
+  await load();
+});
+
+faucetStockBtn.addEventListener("click", async () => {
+  try {
+    await mintFromFaucet(stockAddress!, mockStockAbi, faucetStockAmount, "mAAPL", 18);
+  } catch (err) {
+    faucetStatus.textContent = `Faucet error: ${err instanceof Error ? err.message : String(err)}`;
+  }
+});
+
+faucetUsdcBtn.addEventListener("click", async () => {
+  try {
+    await mintFromFaucet(usdcAddress!, mockUsdcAbi, faucetUsdcAmount, "mUSDC", 6);
+  } catch (err) {
+    faucetStatus.textContent = `Faucet error: ${err instanceof Error ? err.message : String(err)}`;
   }
 });
 

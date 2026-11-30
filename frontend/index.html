@@ -28,8 +28,8 @@
       <section id="position" hidden>
         <h2>Your position</h2>
         <dl>
-          <div><dt>Collateral deposited</dt><dd id="p-collateral">—</dd></div>
-          <div><dt>Collateral value</dt><dd id="p-value">—</dd></div>
+          <div><dt>mAAPL deposited</dt><dd id="p-collateral">—</dd></div>
+          <div><dt>Total basket value</dt><dd id="p-value">—</dd></div>
           <div><dt>Debt (principal)</dt><dd id="p-principal">—</dd></div>
           <div><dt>Interest accrued</dt><dd id="p-interest">—</dd></div>
           <div><dt>Total owed</dt><dd id="p-debt">—</dd></div>
@@ -44,7 +44,8 @@
       <section>
         <h2>Deposit → borrow → repay → withdraw</h2>
         <div class="row">
-          <label>mAAPL to deposit <input id="in-deposit" type="number" min="0" step="any" placeholder="10" /></label>
+          <label>Collateral token <input id="in-deposit-token" type="text" placeholder="Registered token address" /></label>
+          <label>Token amount <input id="in-deposit" type="number" min="0" step="any" placeholder="10" /></label>
           <button id="btn-deposit" type="button">Deposit</button>
         </div>
         <div class="row">
@@ -57,7 +58,8 @@
           <button id="btn-repay-all" type="button">Repay all</button>
         </div>
         <div class="row">
-          <label>mAAPL to withdraw <input id="in-withdraw" type="number" min="0" step="any" placeholder="10" /></label>
+          <label>Collateral token <input id="in-withdraw-token" type="text" placeholder="Registered token address" /></label>
+          <label>Token amount <input id="in-withdraw" type="number" min="0" step="any" placeholder="10" /></label>
           <button id="btn-withdraw" type="button">Withdraw</button>
         </div>
         <div class="row">
@@ -78,8 +80,29 @@
         <p id="stress"></p>
       </section>
 
+      <section id="faucet" hidden>
+        <h2>Local faucet</h2>
+        <p class="sub">Development mode only. These mock tokens are owner-mintable, so minting works only from the wallet that deployed the mocks.</p>
+        <div class="row faucet-token">
+          <strong>mAAPL</strong>
+          <span>Collateral · 18 decimals</span>
+          <span>Balance: <span id="faucet-stock-balance">—</span></span>
+          <input id="faucet-stock-amount" type="number" min="0" step="any" placeholder="100" />
+          <button id="faucet-stock" type="button">Mint mAAPL</button>
+        </div>
+        <div class="row faucet-token">
+          <strong>mUSDC</strong>
+          <span>Debt asset · 6 decimals</span>
+          <span>Balance: <span id="faucet-usdc-balance">—</span></span>
+          <input id="faucet-usdc-amount" type="number" min="0" step="any" placeholder="10000" />
+          <button id="faucet-usdc" type="button">Mint mUSDC</button>
+        </div>
+        <p id="faucet-status"></p>
+      </section>
+
       <p class="sub">Borrowing avoids a sale but adds debt and liquidation risk. If the stock falls ~30% from $250, a position borrowed at max LTV becomes liquidatable — and if transfers are paused at the same time, nobody can liquidate it until they resume.</p>
       <button id="connect" type="button">Connect wallet</button>
+      <button id="disconnect" type="button" hidden>Disconnect wallet</button>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

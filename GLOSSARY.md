@@ -1,0 +1,55 @@
+# Stock-Backed Lending
+
+This context defines the retail lending product for Base tokenized equities. It distinguishes asset eligibility, lending markets, liquidity claims, and risk states so the product's purpose remains clear as the prototype is rebuilt.
+
+## Participants and assets
+
+**Borrower**:
+A self-custody user who pledges an eligible tokenized equity to receive a canonical stablecoin loan.
+_Avoid_: Trader, investor
+
+**Liquidity Provider**:
+A participant who supplies the canonical stablecoin to an isolated lending market in exchange for a pro-rata claim on that market's assets and earnings.
+_Avoid_: Depositor, lender
+
+**Liquidator**:
+A participant who repays an unsafe borrower position through the market's liquidation process and acquires eligible collateral through the bounded sale.
+_Avoid_: Seizer
+
+**Tokenized Equity**:
+An issuer-backed token on Base representing a defined equity exposure and subject to that issuer's transfer and holder restrictions.
+_Avoid_: Stock token, synthetic stock
+
+**Eligible Asset**:
+A tokenized equity that has been discovered, approved by risk governance, paired with an acceptable oracle, and assigned market parameters.
+_Avoid_: Listed asset, supported token
+
+**Canonical Stablecoin**:
+The single stablecoin borrowed and supplied across the protocol's markets: native USDC on Base.
+_Avoid_: Mock USDC, borrow currency
+
+## Markets and risk
+
+**Isolated Market**:
+A lending market for one eligible tokenized equity and the canonical stablecoin whose collateral, liquidity, debt, and losses are not shared with other markets.
+_Avoid_: Shared pool, basket
+
+**Dutch Auction**:
+A bounded liquidation sale whose offered price changes over a defined interval until eligible buyers acquire the collateral or the sale expires.
+_Avoid_: Direct seizure, instant liquidation
+
+**Impaired Market**:
+An isolated market whose oracle, collateral transferability, or other required safety condition is unavailable or unreliable, causing risk-increasing actions to be restricted.
+_Avoid_: Paused market, frozen pool
+
+**Bad Debt**:
+Debt remaining after an impaired or failed liquidation cannot recover enough value from the borrower's collateral.
+_Avoid_: Liquidation loss, unpaid loan
+
+**Risk Governance**:
+The governed, timelocked authority that approves eligible assets, configures bounded market parameters, and coordinates recovery or emergency actions.
+_Avoid_: Owner, administrator
+
+**Asset Discovery**:
+The off-chain process of finding Coinbase-issued tokenized-equity records through the Base Tokenized Stocks API; discovery does not make an asset eligible.
+_Avoid_: Asset registration, allowlisting

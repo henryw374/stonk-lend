@@ -15,3 +15,6 @@ button:disabled { opacity: 0.5; }
 .bar { height: 12px; background: #eee; border-radius: 6px; overflow: hidden; margin-top: 0.5rem; }
 .bar > div { height: 100%; width: 0%; background: #2e7d32; transition: width 0.3s; }
 #tx, #stress { overflow-wrap: anywhere; }
+.faucet-token { border-bottom: 1px solid #eee; padding-bottom: 0.5rem; }
+.faucet-token span { color: #555; }
+#faucet-status { overflow-wrap: anywhere; }

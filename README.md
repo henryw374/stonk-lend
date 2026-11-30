@@ -2,8 +2,8 @@
 
 Stock-backed loans on Base
 
-Deposit a tokenized stock as collateral, borrow
-stablecoins against it, repay, withdraw. Built for Base's **Stocks Maxxing
+Deposit one or more registered tokens as collateral, borrow
+stablecoins against the combined basket, repay, withdraw. Built for Base's **Stocks Maxxing
 Season**, **Programmable Stock Markets** track, suggested idea **3.3:
 Stock-backed loans** — "Let eligible holders borrow stablecoins against
 stock positions. Put cost, conservative limits, liquidation risk, and
@@ -18,7 +18,7 @@ wip
 
 | Piece | In this scaffold | On Base mainnet it would be |
 |---|---|---|
-| Collateral | `MockStockToken` — "Mock Tokenized AAPL" (mAAPL), 18 decimals, owner-mintable, pausable | The real Coinbase-issued tokenized stock token (contract address: _placeholder — verify on Basescan before using; no mainnet address is claimed here_) |
+| Initial collateral | `MockStockToken` — "Mock Tokenized AAPL" (mAAPL), 18 decimals, owner-mintable, pausable. The owner can register additional ERC-20/feed pairs. | Trusted tokenized stock tokens, each paired with a trusted Chainlink feed |
 | Debt | `MockUSDC` — 6 decimals, owner-mintable | Real USDC on Base (contract address: _placeholder — verify on Basescan_) |
 | Price | `MockPriceFeed` — Chainlink AggregatorV3-compatible, 8 decimals, owner-settable, starts at $250 | A real Chainlink price feed for the stock (address: _placeholder — verify on Basescan / Chainlink docs_) |
 | Liquidation market | Liquidators are paid in mAAPL directly from the contract | Aerodrome (Base's main DEX) as the venue where liquidators sell seized collateral — the contract itself does not swap; that integration is out of scope for this scaffold |
@@ -38,25 +38,28 @@ contract never hard-codes a price — it only reads the injected feed.
 
 ## How it works
 
-- `deposit(amount)`: lock mAAPL in the contract. Reverts while collateral
-  transfers are paused.
-- `borrow(amount)`: borrow USDC up to 50% of collateral value. Reverts
-  above max LTV, if the pool is short of USDC, or while transfers are paused.
+- `deposit(token, amount)`: lock any owner-registered collateral token in the
+  contract. Every token has its own trusted price feed and one-hour freshness
+  window. The original `deposit(amount)` overload still deposits mAAPL.
+- `borrow(amount)`: borrow USDC up to 50% of the combined basket value.
+  Reverts above max LTV, if the pool is short of USDC, or while a held
+  collateral token is paused.
 - `repay(amount)`: repay debt + accrued interest (interest first, then
   principal). Works even while transfers are paused — it only moves USDC.
-- `withdraw(amount)`: take collateral back, only if the remaining position
-  stays above the liquidation threshold (health factor ≥ 1).
+- `withdraw(token, amount)`: take one registered collateral token back, only if
+  the remaining basket stays above the liquidation threshold (health factor ≥ 1).
 - `liquidate(user, repayAmount)`: anyone may repay part of an unhealthy
-  user's debt and receive their collateral at the 5% discount. Reverts if
-  the position is healthy, or while transfers are paused — liquidation is
-  impossible while paused, which is a modelled risk of the design, not a bug.
+  user's shared debt and receive the basket's collateral pro rata at the 5%
+  discount. Reverts if the position is healthy, a feed is stale, or while a
+  held collateral token is paused.
 - Views: `healthFactor(user)` (scaled 1e18; < 1e18 = liquidatable, infinite
   with no debt), `maxBorrowable(user)`, `collateralValue(user)`,
   `debtWithInterest(user)`, `liquidationPrice(user)` (the stock price at
   which the position becomes liquidatable), `getPosition(user)`.
-- Decimals: collateral 18dp, USDC 6dp, feed 8dp. `collateralValue` is
-  `collateral * price / 1e20` USDC; see `testDecimalMath` for the proof
-  with concrete numbers.
+- Decimals: each registered token and feed supplies its own decimals; USDC is
+  6dp. Values are normalized internally to 8-decimal USD and returned in
+  USDC units. `testDecimalMath` and `testBasketAggregatesRegisteredCollateral`
+  cover the conversions and combined valuation.
 
 ## Demo flow (for the video)
 
@@ -129,9 +132,11 @@ forge script script/Unstress.s.sol --rpc-url $SEPOLIA_RPC_URL \
 ## Frontend
 
 `frontend/` (TypeScript + viem, Vite) — one screen: market parameters,
-your position (collateral, value, debt, interest accrued, max borrowable,
-health-factor bar, liquidation price), the deposit → borrow → repay →
-withdraw flow, a liquidate form, and the stress-scenario buttons. ABIs in
+your position (basket value, mAAPL balance, debt, interest accrued, max
+borrowable, health-factor bar, liquidation price), the token-address based
+deposit → borrow → repay → withdraw flow, a liquidate form, and the
+stress-scenario buttons. In dev mode it also exposes a local faucet for the
+owner-mintable mock tokens. ABIs in
 `src/abi.ts` are generated from the compiled output
 (`python3 /tmp/gen_abi.py` after `forge build`).
 
@@ -149,8 +154,9 @@ withdraw flow, a liquidate form, and the stress-scenario buttons. ABIs in
 - **Paused = frozen.** When the collateral token pauses, deposit, borrow,
   withdraw and liquidate all stop. Repay still works. This models a market
   halt honestly rather than pretending liquidations always clear.
-- **One collateral, one debt asset.** Multi-collateral and multi-market
-  support would be the natural next step.
+- **Registered collateral basket, one debt asset.** The owner maintains the
+  trusted token/feed registry. A user has one shared debt balance across all
+  held collateral, and liquidations seize the basket pro rata.
 - **Not audited; a portfolio project, not production code.** Owner trust
   assumptions: the owner funds the pool and owns the mocks (price + pause).
   On mainnet the price feed would be a real Chainlink feed and the token a
