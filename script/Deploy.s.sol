@@ -25,29 +25,27 @@ contract Deploy is Script {
         MockStockToken stock = new MockStockToken();
         MockStockToken secondStock = new MockStockToken();
         MockUSDC usdc = new MockUSDC();
-        StonkLend lend = new StonkLend(address(stock), address(usdc), address(feed));
-        StonkLend secondLend = new StonkLend(address(secondStock), address(usdc), address(secondFeed));
-        AssetDiscoveryRegistry registry = new AssetDiscoveryRegistry(2 days);
+        AssetDiscoveryRegistry registry = new AssetDiscoveryRegistry(2 days, address(usdc));
+        StonkLend lend = new StonkLend(address(stock), address(usdc), address(feed), address(registry));
+        StonkLend secondLend =
+            new StonkLend(address(secondStock), address(usdc), address(secondFeed), address(registry));
         bytes32 discoveryId = keccak256("coinbase:mAAPL");
-        registry.recordDiscovery(
-            discoveryId,
-            address(stock),
-            "mAAPL",
-            "Mock Tokenized AAPL",
-            "testnet://mock-mAAPL"
-        );
+        registry.recordDiscovery(discoveryId, address(stock), "mAAPL", "Mock Tokenized AAPL", "testnet://mock-mAAPL");
         registry.approveAsset(address(stock), address(feed));
-        registry.activateMarket(address(stock), address(lend));
         bytes32 secondDiscoveryId = keccak256("coinbase:mTSLA");
         registry.recordDiscovery(
-            secondDiscoveryId,
-            address(secondStock),
-            "mTSLA",
-            "Mock Tokenized TSLA",
-            "testnet://mock-mTSLA"
+            secondDiscoveryId, address(secondStock), "mTSLA", "Mock Tokenized TSLA", "testnet://mock-mTSLA"
         );
         registry.approveAsset(address(secondStock), address(secondFeed));
+        // The deployment script is a local/testnet bootstrap; advance the
+        // simulated clock so the governed approvals can be activated.
+        vm.warp(block.timestamp + 2 days);
+        registry.executeAssetApproval(address(stock));
+        registry.executeAssetApproval(address(secondStock));
+        registry.activateMarket(address(stock), address(lend));
         registry.activateMarket(address(secondStock), address(secondLend));
+        feed.setPrice(250e8);
+        secondFeed.setPrice(100e8);
 
         usdc.mint(msg.sender, 200_000e6);
         usdc.approve(address(lend), 100_000e6);

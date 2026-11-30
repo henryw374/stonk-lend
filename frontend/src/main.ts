@@ -2,10 +2,8 @@ import {
   createPublicClient,
   createWalletClient,
   custom,
-  formatEther,
   formatUnits,
   http,
-  parseEther,
   parseUnits,
   type Address,
 } from "viem";
@@ -27,6 +25,8 @@ let lendAddress: Address | undefined;
 let stockAddress: Address | undefined;
 let usdcAddress: Address | undefined;
 let feedAddress: Address | undefined;
+let assetDecimals = 18;
+let stablecoinDecimals = 6;
 
 const status = document.getElementById("status")!;
 const txEl = document.getElementById("tx")!;
@@ -50,7 +50,7 @@ const set = (id: string, value: string) => {
 };
 
 function usd6(v: bigint): string {
-  return `$${Number(formatUnits(v, 6)).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  return `$${Number(formatUnits(v, stablecoinDecimals)).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 }
 
 function hfText(hf: bigint): string {
@@ -101,13 +101,21 @@ async function load() {
   if (marketConfigs.length === 0 && legacyLendAddress && legacyStockAddress && legacyUsdcAddress && legacyFeedAddress) {
     marketConfigs = [{ lend: legacyLendAddress, asset: legacyStockAddress, stablecoin: legacyUsdcAddress, feed: legacyFeedAddress }];
   }
-  const selected = marketConfigs[selectedMarketIndex] ?? marketConfigs[0];
+  const savedMarket = localStorage.getItem("selectedMarket");
+  const savedIndex = savedMarket
+    ? marketConfigs.findIndex((market) => market.lend.toLowerCase() === savedMarket.toLowerCase())
+    : -1;
+  const selected = marketConfigs[savedIndex >= 0 ? savedIndex : selectedMarketIndex] ?? marketConfigs[0];
   if (!selected) {
     status.textContent = "No active Isolated Markets are available.";
     return;
   }
   selectedMarketIndex = marketConfigs.indexOf(selected);
   ({ lend: lendAddress, asset: stockAddress, stablecoin: usdcAddress, feed: feedAddress } = selected);
+  [assetDecimals, stablecoinDecimals] = await Promise.all([
+    read<number>(stockAddress, mockUsdcAbi, "decimals"),
+    read<number>(usdcAddress, mockUsdcAbi, "decimals"),
+  ]);
   const marketSelect = document.getElementById("market-select") as HTMLSelectElement;
   marketSelect.replaceChildren(...marketConfigs.map((market, index) => {
     const option = document.createElement("option");
@@ -168,7 +176,7 @@ async function load() {
   (document.getElementById("btn-recover") as HTMLButtonElement).hidden = state !== 1n;
   (document.getElementById("btn-recover-bad-debt") as HTMLButtonElement).hidden = badDebt === 0n;
   const price = await read<bigint>(lendAddress, stonkLendAbi, "price").catch(() => 0n);
-  set("m-stock", "mAAPL — Mock Tokenized AAPL");
+  set("m-stock", `${stockAddress} — selected Eligible Asset`);
   set("m-price", price === 0n ? "Unavailable while impaired" : `$${formatUnits(price, 8)}`);
   const [liquidity, utilization, rate] = await Promise.all([
     read<bigint>(lendAddress, stonkLendAbi, "cashLiquidity"),
@@ -180,8 +188,8 @@ async function load() {
   set("m-rate", `${(Number(rate) / 100).toFixed(2)}% APR`);
   const depositTokenInput = document.getElementById("in-deposit-token") as HTMLInputElement;
   const withdrawTokenInput = document.getElementById("in-withdraw-token") as HTMLInputElement;
-  if (!depositTokenInput.value) depositTokenInput.value = stockAddress;
-  if (!withdrawTokenInput.value) withdrawTokenInput.value = stockAddress;
+  depositTokenInput.value = stockAddress;
+  withdrawTokenInput.value = stockAddress;
   document.getElementById("paused")!.hidden = !paused;
   set("g-authority", governance);
   set("g-state", governanceState(state));
@@ -219,14 +227,14 @@ async function load() {
     read<bigint>(lendAddress, stonkLendAbi, "liquidityClaim", [account]),
     read<bigint>(lendAddress, stonkLendAbi, "availableWithdrawal", [account]),
   ]);
-  faucetStockBalance.textContent = `${formatEther(stockBalance)} mAAPL`;
-  faucetUsdcBalance.textContent = `${formatUnits(usdcBalance, 6)} mUSDC`;
+  faucetStockBalance.textContent = `${formatUnits(stockBalance, assetDecimals)} selected asset`;
+  faucetUsdcBalance.textContent = `${formatUnits(usdcBalance, stablecoinDecimals)} canonical stablecoin`;
   const [stockCollateral, value, principal, interest, debt, hf, maxBorrow] = await read<[bigint, bigint, bigint, bigint, bigint, bigint, bigint]>(
     lendAddress, stonkLendAbi, "getMarketPosition", [account],
   );
   const liqPrice = await read<bigint>(lendAddress, stonkLendAbi, "liquidationPrice", [account]);
 
-  set("p-collateral", `${formatEther(stockCollateral)} mAAPL`);
+  set("p-collateral", `${formatUnits(stockCollateral, assetDecimals)} selected asset`);
   set("p-value", usd6(value));
   set("p-principal", usd6(principal));
   set("p-interest", usd6(interest));
@@ -253,7 +261,7 @@ async function load() {
     );
     set("a-status", auction[9] ? `Active (#${activeAuctionId})` : "Closed");
     set("a-borrower", auction[0]);
-    set("a-collateral", `${formatEther(auction[2])} mAAPL`);
+    set("a-collateral", `${formatUnits(auction[2], assetDecimals)} selected asset`);
     set("a-debt", usd6(auction[3]));
     set("a-price", `$${formatUnits(auction[8], 8)}`);
     set("a-expiry", new Date(Number(auction[6]) * 1000).toLocaleString());
@@ -307,7 +315,7 @@ async function writeLend(functionName: string, args: unknown[]) {
 function amount(id: string, decimals: number): bigint {
   const raw = (document.getElementById(id) as HTMLInputElement).value;
   if (!raw || Number(raw) <= 0) throw new Error("Enter an amount greater than zero.");
-  return decimals === 18 ? parseEther(raw) : parseUnits(raw, decimals);
+  return parseUnits(raw, decimals);
 }
 
 async function tokenAmount(id: string, token: Address): Promise<bigint> {
@@ -326,7 +334,7 @@ async function mintFromFaucet(token: Address, abi: readonly unknown[], input: HT
   if (!account) throw new Error("Connect a wallet first.");
   const raw = input.value;
   if (!raw || Number(raw) <= 0) throw new Error(`Enter a ${label} amount greater than zero.`);
-  const value = decimals === 18 ? parseEther(raw) : parseUnits(raw, decimals);
+  const value = parseUnits(raw, decimals);
   const wallet = createWalletClient({ chain: baseSepolia, transport: custom(window.ethereum) });
   const publicClient = createPublicClient({ chain: baseSepolia, transport: http(rpcUrl!) });
   faucetStatus.textContent = `Minting ${raw} ${label}…`;
@@ -360,10 +368,10 @@ bind("btn-deposit", async () => {
   await writeLend("deposit", [token, amt]);
 });
 bind("btn-borrow", async () => {
-  await writeLend("borrow", [amount("in-borrow", 6)]);
+  await writeLend("borrow", [amount("in-borrow", stablecoinDecimals)]);
 });
 bind("btn-repay", async () => {
-  const amt = amount("in-repay", 6);
+  const amt = amount("in-repay", stablecoinDecimals);
   await ensureAllowance(usdcAddress!, amt);
   await writeLend("repay", [amt]);
 });
@@ -378,12 +386,12 @@ bind("btn-repay-all", async () => {
   await writeLend("repay", [debt]);
 });
 bind("btn-supply", async () => {
-  const amt = amount("in-supply", 6);
+  const amt = amount("in-supply", stablecoinDecimals);
   await ensureAllowance(usdcAddress!, amt);
   await writeLend("supply", [amt]);
 });
 bind("btn-withdraw-liquidity", async () => {
-  await writeLend("withdrawLiquidity", [amount("in-withdraw-liquidity", 6)]);
+  await writeLend("withdrawLiquidity", [amount("in-withdraw-liquidity", stablecoinDecimals)]);
 });
 bind("btn-withdraw", async () => {
   const token = (document.getElementById("in-withdraw-token") as HTMLInputElement).value as Address;
@@ -394,7 +402,7 @@ bind("btn-recover", async () => {
   await writeLend("recoverMarket", []);
 });
 bind("btn-recover-bad-debt", async () => {
-  const amt = amount("in-recovery", 6);
+  const amt = amount("in-recovery", stablecoinDecimals);
   await ensureAllowance(usdcAddress!, amt);
   await writeLend("recoverBadDebt", [amt]);
 });
@@ -500,13 +508,14 @@ disconnectBtn.addEventListener("click", async () => {
 
 (document.getElementById("market-select") as HTMLSelectElement).addEventListener("change", async (event) => {
   selectedMarketIndex = Number((event.target as HTMLSelectElement).value);
+  localStorage.setItem("selectedMarket", marketConfigs[selectedMarketIndex].lend);
   txEl.textContent = "Switched market. Refreshing market-local state…";
   await load();
 });
 
 faucetStockBtn.addEventListener("click", async () => {
   try {
-    await mintFromFaucet(stockAddress!, mockStockAbi, faucetStockAmount, "mAAPL", 18);
+    await mintFromFaucet(stockAddress!, mockStockAbi, faucetStockAmount, "selected asset", assetDecimals);
   } catch (err) {
     faucetStatus.textContent = `Faucet error: ${err instanceof Error ? err.message : String(err)}`;
   }
@@ -514,7 +523,7 @@ faucetStockBtn.addEventListener("click", async () => {
 
 faucetUsdcBtn.addEventListener("click", async () => {
   try {
-    await mintFromFaucet(usdcAddress!, mockUsdcAbi, faucetUsdcAmount, "mUSDC", 6);
+    await mintFromFaucet(usdcAddress!, mockUsdcAbi, faucetUsdcAmount, "canonical stablecoin", stablecoinDecimals);
   } catch (err) {
     faucetStatus.textContent = `Faucet error: ${err instanceof Error ? err.message : String(err)}`;
   }

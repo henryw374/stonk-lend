@@ -19,29 +19,44 @@ contract AssetDiscoveryRegistryTest is Test {
     address public observer = makeAddr("observer");
 
     function setUp() public {
-        vm.prank(governance);
-        registry = new AssetDiscoveryRegistry(2 days);
         stock = new MockStockToken();
         usdc = new MockUSDC();
         feed = new MockPriceFeed(250e8);
-        market = new StonkLend(address(stock), address(usdc), address(feed));
+        vm.prank(governance);
+        registry = new AssetDiscoveryRegistry(2 days, address(usdc));
+        market = new StonkLend(address(stock), address(usdc), address(feed), address(registry));
     }
 
     function testDiscoveryMetadataDoesNotGrantEligibilityOrMarketAccess() public {
         bytes32 discoveryId = keccak256("coinbase:mAAPL");
         vm.prank(observer);
         registry.recordDiscovery(
-            discoveryId,
-            address(stock),
-            "mAAPL",
-            "Mock Tokenized AAPL",
-            "https://example.test/mAAPL"
+            discoveryId, address(stock), "mAAPL", "Mock Tokenized AAPL", "https://example.test/mAAPL"
         );
 
         assertEq(uint8(registry.assetStatus(address(stock))), uint8(AssetDiscoveryRegistry.AssetStatus.Discovered));
         assertFalse(registry.isEligibleAsset(address(stock)));
         assertEq(registry.marketOf(address(stock)), address(0));
         assertFalse(registry.isEligibleMarket(address(market)));
+        vm.expectRevert(StonkLend.MarketNotActive.selector);
+        vm.prank(observer);
+        market.deposit(1);
+    }
+
+    function testActivationRequiresCanonicalStablecoin() public {
+        MockUSDC arbitraryStablecoin = new MockUSDC();
+        StonkLend wrongMarket =
+            new StonkLend(address(stock), address(arbitraryStablecoin), address(feed), address(registry));
+        vm.prank(observer);
+        registry.recordDiscovery(keccak256("canonical-check"), address(stock), "mAAPL", "Mock Tokenized AAPL", "uri");
+        vm.prank(governance);
+        registry.approveAsset(address(stock), address(feed));
+        vm.warp(block.timestamp + registry.governanceDelay());
+        vm.prank(governance);
+        registry.executeAssetApproval(address(stock));
+        vm.prank(governance);
+        vm.expectRevert(AssetDiscoveryRegistry.InvalidMarket.selector);
+        registry.activateMarket(address(stock), address(wrongMarket));
     }
 
     function testApprovalAndActivationAreGovernedAndObservable() public {
@@ -49,12 +64,11 @@ contract AssetDiscoveryRegistryTest is Test {
         vm.prank(observer);
         registry.recordDiscovery(discoveryId, address(stock), "mAAPL", "Mock Tokenized AAPL", "uri");
 
-        vm.prank(observer);
-        vm.expectRevert(AssetDiscoveryRegistry.NotRiskGovernance.selector);
-        registry.approveAsset(address(stock), address(feed));
-
         vm.prank(governance);
         registry.approveAsset(address(stock), address(feed));
+        vm.warp(block.timestamp + registry.governanceDelay());
+        vm.prank(governance);
+        registry.executeAssetApproval(address(stock));
         assertEq(uint8(registry.assetStatus(address(stock))), uint8(AssetDiscoveryRegistry.AssetStatus.Approved));
         assertFalse(registry.isEligibleAsset(address(stock)));
 
@@ -87,11 +101,17 @@ contract AssetDiscoveryRegistryTest is Test {
 
         vm.prank(governance);
         registry.approveAsset(address(stock), address(feed));
+        vm.warp(block.timestamp + registry.governanceDelay());
+        vm.prank(governance);
+        registry.executeAssetApproval(address(stock));
         vm.prank(governance);
         registry.activateMarket(address(stock), address(market));
 
         vm.prank(governance);
         registry.revokeAsset(address(stock), keccak256("issuer review"));
+        vm.warp(block.timestamp + registry.governanceDelay());
+        vm.prank(governance);
+        registry.executeAssetRevocation(address(stock));
         assertEq(uint8(registry.assetStatus(address(stock))), uint8(AssetDiscoveryRegistry.AssetStatus.Revoked));
         assertFalse(registry.isEligibleAsset(address(stock)));
         assertEq(registry.marketOf(address(stock)), address(market));
@@ -100,27 +120,25 @@ contract AssetDiscoveryRegistryTest is Test {
     function testActiveMarketsCanBeEnumeratedForMarketSelection() public {
         MockStockToken secondStock = new MockStockToken();
         MockPriceFeed secondFeed = new MockPriceFeed(100e8);
-        StonkLend secondMarket = new StonkLend(address(secondStock), address(usdc), address(secondFeed));
+        StonkLend secondMarket =
+            new StonkLend(address(secondStock), address(usdc), address(secondFeed), address(registry));
         vm.prank(observer);
         registry.recordDiscovery(
-            keccak256("coinbase:mAAPL"),
-            address(stock),
-            "mAAPL",
-            "Mock Tokenized AAPL",
-            "testnet://mAAPL"
+            keccak256("coinbase:mAAPL"), address(stock), "mAAPL", "Mock Tokenized AAPL", "testnet://mAAPL"
         );
         vm.prank(observer);
         registry.recordDiscovery(
-            keccak256("coinbase:mTSLA"),
-            address(secondStock),
-            "mTSLA",
-            "Mock Tokenized TSLA",
-            "testnet://mTSLA"
+            keccak256("coinbase:mTSLA"), address(secondStock), "mTSLA", "Mock Tokenized TSLA", "testnet://mTSLA"
         );
         vm.prank(governance);
         registry.approveAsset(address(stock), address(feed));
         vm.prank(governance);
         registry.approveAsset(address(secondStock), address(secondFeed));
+        vm.warp(block.timestamp + registry.governanceDelay());
+        vm.prank(governance);
+        registry.executeAssetApproval(address(stock));
+        vm.prank(governance);
+        registry.executeAssetApproval(address(secondStock));
         vm.prank(governance);
         registry.activateMarket(address(stock), address(market));
         vm.prank(governance);

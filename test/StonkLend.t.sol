@@ -2,10 +2,11 @@
 pragma solidity ^0.8.20;
 
 import {Test} from "forge-std/Test.sol";
-import {StonkLend} from "../src/StonkLend.sol";
+import {StonkLend, AggregatorV3Interface} from "../src/StonkLend.sol";
 import {MockStockToken} from "../src/MockStockToken.sol";
 import {MockUSDC} from "../src/MockUSDC.sol";
 import {MockPriceFeed} from "../src/MockPriceFeed.sol";
+import {AssetDiscoveryRegistry} from "../src/AssetDiscoveryRegistry.sol";
 
 contract StonkLendTest is Test {
     event AuctionSettled(
@@ -21,6 +22,7 @@ contract StonkLendTest is Test {
     MockStockToken public stock;
     MockUSDC public usdc;
     MockPriceFeed public feed;
+    AssetDiscoveryRegistry public registry;
 
     address public borrower = makeAddr("borrower");
     address public other = makeAddr("other");
@@ -29,7 +31,9 @@ contract StonkLendTest is Test {
         stock = new MockStockToken();
         usdc = new MockUSDC();
         feed = new MockPriceFeed(250e8);
-        market = new StonkLend(address(stock), address(usdc), address(feed));
+        registry = new AssetDiscoveryRegistry(1, address(usdc));
+        market = new StonkLend(address(stock), address(usdc), address(feed), address(registry));
+        _register(stock, address(feed), market);
 
         usdc.mint(address(this), 100_000e6);
         usdc.approve(address(market), type(uint256).max);
@@ -41,6 +45,14 @@ contract StonkLendTest is Test {
         stock.approve(address(market), type(uint256).max);
         usdc.approve(address(market), type(uint256).max);
         vm.stopPrank();
+    }
+
+    function _register(MockStockToken asset, address feed_, StonkLend market_) internal {
+        registry.recordDiscovery(keccak256(abi.encode(address(asset))), address(asset), "asset", "asset", "uri");
+        registry.approveAsset(address(asset), feed_);
+        vm.warp(block.timestamp + registry.governanceDelay());
+        registry.executeAssetApproval(address(asset));
+        registry.activateMarket(address(asset), address(market_));
     }
 
     function testBorrowerLifecycleIsIsolatedToOneMarket() public {
@@ -102,8 +114,15 @@ contract StonkLendTest is Test {
     }
 
     function testMarketViewsExposeRiskAndPositionInUsdcUnits() public {
-        (uint256 collateral, uint256 value, uint256 principal, uint256 interest, uint256 debt, uint256 hf, uint256 capacity) =
-            market.getMarketPosition(borrower);
+        (
+            uint256 collateral,
+            uint256 value,
+            uint256 principal,
+            uint256 interest,
+            uint256 debt,
+            uint256 hf,
+            uint256 capacity
+        ) = market.getMarketPosition(borrower);
         assertEq(collateral, 0);
         assertEq(value, 0);
         assertEq(principal, 0);
@@ -153,11 +172,7 @@ contract StonkLendTest is Test {
     }
 
     function testGovernanceSchedulesAndActivatesBoundedRiskChangeAfterDelay() public {
-        bytes32 actionId = market.scheduleRiskParameter(
-            StonkLend.RiskParameter.MaxLtvBps,
-            4_000,
-            address(0)
-        );
+        bytes32 actionId = market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 4_000, address(0));
         assertTrue(actionId != bytes32(0));
         (uint256 value, address targetOracle, uint256 eta, bool exists) =
             market.pendingRiskChanges(StonkLend.RiskParameter.MaxLtvBps);
@@ -171,7 +186,7 @@ contract StonkLendTest is Test {
         vm.warp(eta);
         market.executeRiskParameter(StonkLend.RiskParameter.MaxLtvBps);
         assertEq(market.maxLtvBps(), 4_000);
-        (, , , exists) = market.pendingRiskChanges(StonkLend.RiskParameter.MaxLtvBps);
+        (,,, exists) = market.pendingRiskChanges(StonkLend.RiskParameter.MaxLtvBps);
         assertFalse(exists);
     }
 
@@ -213,7 +228,9 @@ contract StonkLendTest is Test {
     function testRiskControlsAreMarketScoped() public {
         MockStockToken secondStock = new MockStockToken();
         MockPriceFeed secondFeed = new MockPriceFeed(100e8);
-        StonkLend secondMarket = new StonkLend(address(secondStock), address(usdc), address(secondFeed));
+        StonkLend secondMarket =
+            new StonkLend(address(secondStock), address(usdc), address(secondFeed), address(registry));
+        _register(secondStock, address(secondFeed), secondMarket);
 
         market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 4_000, address(0));
         vm.warp(block.timestamp + market.governanceDelay());
@@ -339,10 +356,7 @@ contract StonkLendTest is Test {
         market.refreshMarketState();
 
         assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Impaired));
-        assertEq(
-            uint8(market.impairmentReason()),
-            uint8(StonkLend.ImpairmentReason.CollateralTransfersPaused)
-        );
+        assertEq(uint8(market.impairmentReason()), uint8(StonkLend.ImpairmentReason.CollateralTransfersPaused));
         vm.expectRevert(StonkLend.CollateralTransfersPaused.selector);
         vm.prank(borrower);
         market.deposit(1 ether);
@@ -354,7 +368,10 @@ contract StonkLendTest is Test {
 
     function testInvalidOracleImpairmentCannotBeRecoveredUntilHealthy() public {
         MutableTestFeed invalidatingFeed = new MutableTestFeed(250e8);
-        StonkLend secondMarket = new StonkLend(address(stock), address(usdc), address(invalidatingFeed));
+        MockStockToken secondStock = new MockStockToken();
+        StonkLend secondMarket =
+            new StonkLend(address(secondStock), address(usdc), address(invalidatingFeed), address(registry));
+        _register(secondStock, address(invalidatingFeed), secondMarket);
         invalidatingFeed.setInvalid(true);
 
         secondMarket.refreshMarketState();
@@ -390,7 +407,7 @@ contract StonkLendTest is Test {
         vm.startPrank(liquidator);
         usdc.approve(address(market), type(uint256).max);
         uint256 auctionId = market.startAuction(borrower, 10 ether);
-        (,,, , uint256 startPrice,,,, uint256 currentPrice,) = market.getAuction(auctionId);
+        (,,,, uint256 startPrice,,,, uint256 currentPrice,) = market.getAuction(auctionId);
         assertEq(startPrice, 175e8);
         assertEq(currentPrice, 175e8);
         vm.warp(block.timestamp + market.auctionDuration() / 2);
@@ -473,6 +490,14 @@ contract StonkLendTest is Test {
         market.expireAuction(auctionId);
         (,,,,,,,,, bool active) = market.getAuction(auctionId);
         assertFalse(active);
+        assertEq(market.getCollateralBalance(borrower), 0);
+        usdc.mint(address(this), market.badDebt());
+        market.recoverBadDebt(market.badDebt());
+        feed.setPrice(175e8);
+        market.recoverMarket();
+        vm.expectRevert(StonkLend.ZeroAmount.selector);
+        vm.prank(borrower);
+        market.withdraw(1);
     }
 
     function testImpairedMarketBlocksAuctionSettlementAtomically() public {
@@ -535,7 +560,9 @@ contract StonkLendTest is Test {
     function testAuctionExpiryRecordsShortfallWithoutSocializingOtherMarket() public {
         MockStockToken secondStock = new MockStockToken();
         MockPriceFeed secondFeed = new MockPriceFeed(250e8);
-        StonkLend secondMarket = new StonkLend(address(secondStock), address(usdc), address(secondFeed));
+        StonkLend secondMarket =
+            new StonkLend(address(secondStock), address(usdc), address(secondFeed), address(registry));
+        _register(secondStock, address(secondFeed), secondMarket);
         address provider = makeAddr("provider");
         usdc.mint(provider, 20_000e6);
         vm.startPrank(provider);
@@ -598,7 +625,9 @@ contract StonkLendTest is Test {
     function testTwoMarketsRemainIndependentAcrossRiskAndRecoveryState() public {
         MockStockToken secondStock = new MockStockToken();
         MockPriceFeed secondFeed = new MockPriceFeed(100e8);
-        StonkLend secondMarket = new StonkLend(address(secondStock), address(usdc), address(secondFeed));
+        StonkLend secondMarket =
+            new StonkLend(address(secondStock), address(usdc), address(secondFeed), address(registry));
+        _register(secondStock, address(secondFeed), secondMarket);
         address provider = makeAddr("multi-market-provider");
         address liquidator = makeAddr("multi-market-liquidator");
         usdc.mint(provider, 20_000e6);
@@ -624,7 +653,7 @@ contract StonkLendTest is Test {
         uint256 secondDebtBefore = secondMarket.debtWithInterest(borrower);
         uint256 secondClaimBefore = secondMarket.liquidityClaim(provider);
         uint256 secondRateBefore = secondMarket.currentBorrowRateBps();
-        (, , uint256 secondPrincipalBefore,,,,) = secondMarket.getMarketPosition(borrower);
+        (,, uint256 secondPrincipalBefore,,,,) = secondMarket.getMarketPosition(borrower);
         assertGt(market.currentBorrowRateBps(), secondRateBefore);
 
         market.setMarketState(StonkLend.MarketState.Impaired, keccak256("isolated oracle issue"));
@@ -649,7 +678,7 @@ contract StonkLendTest is Test {
 
         assertGt(market.badDebt(), 0);
         assertEq(secondMarket.badDebt(), 0);
-        (, , uint256 secondPrincipalAfter,,,,) = secondMarket.getMarketPosition(borrower);
+        (,, uint256 secondPrincipalAfter,,,,) = secondMarket.getMarketPosition(borrower);
         assertEq(secondPrincipalAfter, secondPrincipalBefore);
         assertGt(secondMarket.debtWithInterest(borrower), secondDebtBefore);
         assertGt(secondMarket.liquidityClaim(provider), secondClaimBefore);
@@ -674,11 +703,7 @@ contract MutableTestFeed {
         invalid = value;
     }
 
-    function latestRoundData()
-        external
-        view
-        returns (uint80, int256, uint256, uint256, uint80)
-    {
+    function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80) {
         int256 value = invalid ? int256(0) : answer;
         return (1, value, block.timestamp, block.timestamp, 1);
     }

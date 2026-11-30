@@ -20,6 +20,11 @@ interface AggregatorV3Interface {
         returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound);
 }
 
+interface IAssetDiscoveryRegistry {
+    function riskGovernance() external view returns (address);
+    function isEligibleMarket(address market) external view returns (bool);
+}
+
 /// @title StonkLend
 /// @notice One isolated market for one governance-approved eligible asset and
 /// the canonical stablecoin. This Base Sepolia prototype is not audited.
@@ -49,6 +54,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     uint256 public maxAuctionDiscountBps;
     address public immutable riskGovernance;
     uint256 public immutable governanceDelay;
+    address public immutable assetDiscoveryRegistry;
 
     enum MarketState {
         Active,
@@ -85,7 +91,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     MarketState public marketState;
     ImpairmentReason public impairmentReason;
     bytes32 public governanceImpairmentReason;
-    bool public immutable eligibleAssetApproved;
+    bool public eligibleAssetApproved;
     mapping(RiskParameter => PendingRiskChange) public pendingRiskChanges;
 
     struct Position {
@@ -97,6 +103,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     }
 
     mapping(address => Position) public positions;
+
     struct Auction {
         address borrower;
         uint256 initialCollateral;
@@ -136,10 +143,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     event MarketStateChanged(MarketState state);
     event EmergencyMarketStateChanged(MarketState indexed state, bytes32 indexed reason);
     event RiskChangeScheduled(
-        RiskParameter indexed parameter,
-        uint256 value,
-        address indexed targetOracle,
-        uint256 eta
+        RiskParameter indexed parameter, uint256 value, address indexed targetOracle, uint256 eta
     );
     event RiskChangeCancelled(RiskParameter indexed parameter);
     event RiskChangeActivated(RiskParameter indexed parameter, uint256 value, address indexed targetOracle);
@@ -170,10 +174,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     );
     event AuctionExpired(uint256 indexed auctionId, address indexed borrower);
     event BadDebtRecorded(
-        uint256 indexed auctionId,
-        address indexed borrower,
-        uint256 amount,
-        uint256 collateralRemaining
+        uint256 indexed auctionId, address indexed borrower, uint256 amount, uint256 collateralRemaining
     );
     event BadDebtRecovered(address indexed payer, uint256 amount, uint256 remaining);
 
@@ -201,9 +202,13 @@ contract StonkLend is Ownable, ReentrancyGuard {
     error AuctionSettlementBlocked();
     error BadDebtRecoveryExceeded();
     error NoBadDebtToRecover();
+    error OnlyAssetDiscoveryRegistry();
 
-    constructor(address asset, address stablecoin, address feed) Ownable(msg.sender) {
-        if (asset == address(0) || stablecoin == address(0) || feed == address(0) || asset == stablecoin) {
+    constructor(address asset, address stablecoin, address feed, address registry) Ownable(msg.sender) {
+        if (
+            asset == address(0) || stablecoin == address(0) || feed == address(0) || registry == address(0)
+                || asset == stablecoin
+        ) {
             revert InvalidMarketParameters();
         }
         uint8 assetDecimals_ = IERC20Metadata(asset).decimals();
@@ -222,17 +227,23 @@ contract StonkLend is Ownable, ReentrancyGuard {
         annualInterestBps = 500;
         auctionDuration = 1 days;
         maxAuctionDiscountBps = 1_000;
-        riskGovernance = msg.sender;
+        riskGovernance = IAssetDiscoveryRegistry(registry).riskGovernance();
         governanceDelay = DEFAULT_GOVERNANCE_DELAY;
-        eligibleAssetApproved = true;
+        assetDiscoveryRegistry = registry;
+        eligibleAssetApproved = false;
         marketState = MarketState.Active;
         impairmentReason = ImpairmentReason.None;
         lastMarketAccrual = block.timestamp;
         lastRateBps = BASE_RATE_BPS;
         rateSnapshot = RateSnapshot(0, BASE_RATE_BPS, block.timestamp);
         _price();
-        emit EligibleAssetApproved(asset, feed, marketId);
         emit MarketCreated(marketId, asset, stablecoin);
+    }
+
+    function approveEligibleAsset() external {
+        if (msg.sender != assetDiscoveryRegistry) revert OnlyAssetDiscoveryRegistry();
+        eligibleAssetApproved = true;
+        emit EligibleAssetApproved(address(eligibleAsset), address(oracle), marketId);
     }
 
     // ---- Market administration and funding ----
@@ -292,11 +303,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
         return canonicalStablecoin.balanceOf(address(this));
     }
 
-    function badDebtRecoveryStatus()
-        external
-        view
-        returns (uint256 outstanding, uint256 recovered, MarketState state)
-    {
+    function badDebtRecoveryStatus() external view returns (uint256 outstanding, uint256 recovered, MarketState state) {
         return (badDebt, totalBadDebtRecovered, marketState);
     }
 
@@ -380,13 +387,19 @@ contract StonkLend is Ownable, ReentrancyGuard {
         PendingRiskChange memory change = pendingRiskChanges[parameter];
         if (!change.exists) revert NoPendingRiskChange();
         if (block.timestamp < change.eta) revert TimelockNotExpired();
-        if (parameter == RiskParameter.MaxLtvBps) maxLtvBps = change.value;
-        else if (parameter == RiskParameter.LiquidationThresholdBps) liquidationThresholdBps = change.value;
-        else if (parameter == RiskParameter.AnnualInterestBps) annualInterestBps = change.value;
-        else if (parameter == RiskParameter.MaxPriceAge) maxPriceAge = change.value;
-        else if (parameter == RiskParameter.AuctionDuration) auctionDuration = change.value;
-        else if (parameter == RiskParameter.MaxAuctionDiscountBps) maxAuctionDiscountBps = change.value;
-        else {
+        if (parameter == RiskParameter.MaxLtvBps) {
+            maxLtvBps = change.value;
+        } else if (parameter == RiskParameter.LiquidationThresholdBps) {
+            liquidationThresholdBps = change.value;
+        } else if (parameter == RiskParameter.AnnualInterestBps) {
+            annualInterestBps = change.value;
+        } else if (parameter == RiskParameter.MaxPriceAge) {
+            maxPriceAge = change.value;
+        } else if (parameter == RiskParameter.AuctionDuration) {
+            auctionDuration = change.value;
+        } else if (parameter == RiskParameter.MaxAuctionDiscountBps) {
+            maxAuctionDiscountBps = change.value;
+        } else {
             oracle = AggregatorV3Interface(change.targetOracle);
             oracleDecimals = oracle.decimals();
         }
@@ -442,8 +455,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
         state = marketState;
         reason = impairmentReason;
         ImpairmentReason detected = _detectedImpairment();
-        oracleHealthy = detected != ImpairmentReason.InvalidOracle
-            && detected != ImpairmentReason.OracleUnavailable
+        oracleHealthy = detected != ImpairmentReason.InvalidOracle && detected != ImpairmentReason.OracleUnavailable
             && detected != ImpairmentReason.StaleOracle;
         transfersLive = detected != ImpairmentReason.CollateralTransfersPaused;
         if (state == MarketState.Active && detected != ImpairmentReason.None) {
@@ -463,8 +475,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
         Position storage position = positions[borrower];
         if (position.principal == 0) return 0;
         uint256 rate = position.rateBps == 0 ? annualInterestBps : position.rateBps;
-        return (position.principal * rate * (block.timestamp - position.lastAccrual))
-            / (10_000 * YEAR);
+        return (position.principal * rate * (block.timestamp - position.lastAccrual)) / (10_000 * YEAR);
     }
 
     function debtWithInterest(address borrower) public view returns (uint256) {
@@ -493,9 +504,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
         if (oracleDecimals > 8) debtAtOracleDecimals *= 10 ** (oracleDecimals - 8);
         else debtAtOracleDecimals /= 10 ** (8 - oracleDecimals);
         return Math.mulDiv(
-            debtAtOracleDecimals,
-            10_000 * (10 ** assetDecimals),
-            position.collateral * liquidationThresholdBps
+            debtAtOracleDecimals, 10_000 * (10 ** assetDecimals), position.collateral * liquidationThresholdBps
         );
     }
 
@@ -572,7 +581,9 @@ contract StonkLend is Ownable, ReentrancyGuard {
         Auction storage auction = auctions[auctionId];
         if (auction.borrower == address(0)) revert AuctionNotFound();
         if (block.timestamp <= auction.startTime) return auction.startPrice;
-        uint256 elapsed = block.timestamp >= auction.endTime ? auction.endTime - auction.startTime : block.timestamp - auction.startTime;
+        uint256 elapsed = block.timestamp >= auction.endTime
+            ? auction.endTime - auction.startTime
+            : block.timestamp - auction.startTime;
         uint256 duration = auction.endTime - auction.startTime;
         uint256 discount = (auction.maxDiscountBps * elapsed) / duration;
         return (auction.startPrice * (10_000 - discount)) / 10_000;
@@ -641,7 +652,10 @@ contract StonkLend is Ownable, ReentrancyGuard {
             _recordBadDebt(auctionId, auction.borrower, auction.debtRemaining, auction.collateralRemaining);
             auction.debtRemaining = 0;
         }
-        if (auction.debtRemaining == 0 || auction.collateralRemaining == 0 || healthFactor(auction.borrower) >= HEALTH_FACTOR_SCALE) {
+        if (
+            auction.debtRemaining == 0 || auction.collateralRemaining == 0
+                || healthFactor(auction.borrower) >= HEALTH_FACTOR_SCALE
+        ) {
             auction.active = false;
             activeAuctionId[auction.borrower] = 0;
         }
@@ -656,8 +670,13 @@ contract StonkLend is Ownable, ReentrancyGuard {
         _accrueMarket();
         _accrue(auction.borrower);
         uint256 residualDebt = debtWithInterest(auction.borrower);
+        // Once an auction expires and debt is written off, no collateral from
+        // that position may become withdrawable after recovery.
+        uint256 escrowedCollateral = positions[auction.borrower].collateral;
+        positions[auction.borrower].collateral -= escrowedCollateral;
+        auction.collateralRemaining = 0;
         if (residualDebt > 0) {
-            _recordBadDebt(auctionId, auction.borrower, residualDebt, auction.collateralRemaining);
+            _recordBadDebt(auctionId, auction.borrower, residualDebt, escrowedCollateral);
         }
         auction.debtRemaining = 0;
         auction.active = false;
@@ -674,12 +693,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
         totalPrincipal -= toPrincipal;
     }
 
-    function _recordBadDebt(
-        uint256 auctionId,
-        address borrower,
-        uint256 amount,
-        uint256 collateralRemaining
-    ) internal {
+    function _recordBadDebt(uint256 auctionId, address borrower, uint256 amount, uint256 collateralRemaining) internal {
         Position storage position = positions[borrower];
         uint256 interestWrittenOff = amount > position.interest ? position.interest : amount;
         uint256 principalWrittenOff = amount - interestWrittenOff;
@@ -761,20 +775,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
     }
 
     function withdraw(uint256 amount) external nonReentrant {
-        _syncImpairment();
-        _requireActive();
-        if (amount == 0) revert ZeroAmount();
-        Position storage position = positions[msg.sender];
-        if (amount > position.collateral) revert ZeroAmount();
-        _requireTransfersLive();
-        uint256 remainingValueUsd8 = _valueUsd8(position.collateral - amount);
-        uint256 debt = debtWithInterest(msg.sender);
-        if (debt > 0 && remainingValueUsd8 * liquidationThresholdBps < debt * 100 * 10_000) {
-            revert WouldBreachLiquidationThreshold();
-        }
-        position.collateral -= amount;
-        eligibleAsset.safeTransfer(msg.sender, amount);
-        emit Withdrawn(msg.sender, amount);
+        _withdraw(msg.sender, amount);
     }
 
     function withdraw(address token, uint256 amount) external nonReentrant {
@@ -802,7 +803,10 @@ contract StonkLend is Ownable, ReentrancyGuard {
     function _requireActive() internal view {
         // State-changing entry points call _syncImpairment before this check.
         // Keep this helper view so read-only callers cannot mutate state.
-        if (marketState != MarketState.Active) {
+        if (
+            !eligibleAssetApproved || !IAssetDiscoveryRegistry(assetDiscoveryRegistry).isEligibleMarket(address(this))
+                || marketState != MarketState.Active
+        ) {
             if (impairmentReason == ImpairmentReason.CollateralTransfersPaused) {
                 revert CollateralTransfersPaused();
             }
@@ -862,11 +866,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
 
     function _price() internal view returns (uint256) {
         try oracle.latestRoundData() returns (
-            uint80 roundId,
-            int256 answer,
-            uint256,
-            uint256 updatedAt,
-            uint80 answeredInRound
+            uint80 roundId, int256 answer, uint256, uint256 updatedAt, uint80 answeredInRound
         ) {
             if (answer <= 0 || answeredInRound < roundId) revert InvalidPrice();
             if (updatedAt == 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > maxPriceAge) {
@@ -897,11 +897,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
         } catch {}
 
         try oracle.latestRoundData() returns (
-            uint80 roundId,
-            int256 answer,
-            uint256,
-            uint256 updatedAt,
-            uint80 answeredInRound
+            uint80 roundId, int256 answer, uint256, uint256 updatedAt, uint80 answeredInRound
         ) {
             if (answer <= 0 || answeredInRound < roundId) return ImpairmentReason.InvalidOracle;
             if (updatedAt == 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > maxPriceAge) {

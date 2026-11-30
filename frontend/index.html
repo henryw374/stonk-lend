@@ -162,18 +162,18 @@
         <h2>Local faucet</h2>
         <p class="sub">Development mode only. These mock tokens are owner-mintable, so minting works only from the wallet that deployed the mocks.</p>
         <div class="row faucet-token">
-          <strong>mAAPL</strong>
-          <span>Collateral · 18 decimals</span>
+          <strong>Selected eligible asset</strong>
+          <span>Collateral for the selected market</span>
           <span>Balance: <span id="faucet-stock-balance">—</span></span>
           <input id="faucet-stock-amount" type="number" min="0" step="any" placeholder="100" />
-          <button id="faucet-stock" type="button">Mint mAAPL</button>
+          <button id="faucet-stock" type="button">Mint selected asset</button>
         </div>
         <div class="row faucet-token">
-          <strong>mUSDC</strong>
-          <span>Debt asset · 6 decimals</span>
+          <strong>Canonical stablecoin</strong>
+          <span>Debt and liquidity asset for the selected market</span>
           <span>Balance: <span id="faucet-usdc-balance">—</span></span>
           <input id="faucet-usdc-amount" type="number" min="0" step="any" placeholder="10000" />
-          <button id="faucet-usdc" type="button">Mint mUSDC</button>
+          <button id="faucet-usdc" type="button">Mint canonical stablecoin</button>
         </div>
         <p id="faucet-status"></p>
       </section>

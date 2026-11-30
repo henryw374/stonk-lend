@@ -8,6 +8,9 @@ interface IIsolatedMarket {
     function canonicalStablecoin() external view returns (address);
     function oracle() external view returns (address);
     function eligibleAssetApproved() external view returns (bool);
+    function assetDiscoveryRegistry() external view returns (address);
+    function riskGovernance() external view returns (address);
+    function approveEligibleAsset() external;
 }
 
 /// @notice On-chain record of off-chain Asset Discovery and governed eligibility.
@@ -41,15 +44,26 @@ contract AssetDiscoveryRegistry {
     mapping(address => address) public oracleOf;
     mapping(address => address) public marketOf;
     mapping(address => AssetStatus) public marketStatus;
+
+    struct PendingApproval {
+        address oracle;
+        uint256 eta;
+        bool exists;
+    }
+
+    struct PendingRevocation {
+        bytes32 reason;
+        uint256 eta;
+        bool exists;
+    }
+    mapping(address => PendingApproval) public pendingApprovals;
+    mapping(address => PendingRevocation) public pendingRevocations;
+    address public immutable canonicalStablecoin;
     address[] private activatedAssets;
     address[] private activatedMarkets;
 
     event AssetDiscovered(
-        bytes32 indexed discoveryId,
-        address indexed asset,
-        string symbol,
-        string name,
-        string metadataUri
+        bytes32 indexed discoveryId, address indexed asset, string symbol, string name, string metadataUri
     );
     event AssetReviewStatusChanged(address indexed asset, AssetStatus indexed status);
     event EligibleAssetApproved(address indexed asset, address indexed oracle);
@@ -63,10 +77,13 @@ contract AssetDiscoveryRegistry {
     error InvalidMarket();
     error DuplicateMarket();
     error NotRiskGovernance();
+    error TimelockNotExpired();
 
-    constructor(uint256 governanceDelay_) {
+    constructor(uint256 governanceDelay_, address canonicalStablecoin_) {
+        if (canonicalStablecoin_ == address(0)) revert InvalidMarket();
         riskGovernance = msg.sender;
         governanceDelay = governanceDelay_;
+        canonicalStablecoin = canonicalStablecoin_;
     }
 
     modifier onlyRiskGovernance() {
@@ -93,14 +110,7 @@ contract AssetDiscoveryRegistry {
         if (!metadataCallSucceeded || metadataResult.length < 32 || abi.decode(metadataResult, (uint8)) > 36) {
             revert InvalidDiscovery();
         }
-        discoveryRecords[discoveryId] = DiscoveryRecord(
-            discoveryId,
-            asset,
-            symbol,
-            name,
-            metadataUri,
-            block.timestamp
-        );
+        discoveryRecords[discoveryId] = DiscoveryRecord(discoveryId, asset, symbol, name, metadataUri, block.timestamp);
         discoveryIdOf[asset] = discoveryId;
         assetStatus[asset] = AssetStatus.Discovered;
         emit AssetDiscovered(discoveryId, asset, symbol, name, metadataUri);
@@ -124,9 +134,17 @@ contract AssetDiscoveryRegistry {
         if (oracle_ == address(0)) revert InvalidMarket();
         uint8 oracleDecimals = _oracleDecimals(oracle_);
         if (oracleDecimals > 36) revert InvalidMarket();
-        oracleOf[asset] = oracle_;
+        pendingApprovals[asset] = PendingApproval(oracle_, block.timestamp + governanceDelay, true);
+    }
+
+    function executeAssetApproval(address asset) external onlyRiskGovernance {
+        PendingApproval memory pending = pendingApprovals[asset];
+        if (!pending.exists) revert InvalidStatus();
+        if (block.timestamp < pending.eta) revert TimelockNotExpired();
+        oracleOf[asset] = pending.oracle;
         assetStatus[asset] = AssetStatus.Approved;
-        emit EligibleAssetApproved(asset, oracle_);
+        delete pendingApprovals[asset];
+        emit EligibleAssetApproved(asset, pending.oracle);
     }
 
     /// @notice Attach exactly one already-created isolated market to an approval.
@@ -137,12 +155,14 @@ contract AssetDiscoveryRegistry {
         }
         IIsolatedMarket isolatedMarket = IIsolatedMarket(market);
         if (
-            isolatedMarket.eligibleAsset() != asset ||
-            isolatedMarket.oracle() != oracleOf[asset] ||
-            !isolatedMarket.eligibleAssetApproved()
+            isolatedMarket.eligibleAsset() != asset || isolatedMarket.canonicalStablecoin() != canonicalStablecoin
+                || isolatedMarket.oracle() != oracleOf[asset]
+                || isolatedMarket.assetDiscoveryRegistry() != address(this)
+                || isolatedMarket.riskGovernance() != riskGovernance || isolatedMarket.eligibleAssetApproved()
         ) {
             revert InvalidMarket();
         }
+        isolatedMarket.approveEligibleAsset();
         marketOf[asset] = market;
         marketStatus[market] = AssetStatus.Active;
         assetStatus[asset] = AssetStatus.Active;
@@ -176,9 +196,17 @@ contract AssetDiscoveryRegistry {
         if (assetStatus[asset] != AssetStatus.Active && assetStatus[asset] != AssetStatus.Approved) {
             revert InvalidStatus();
         }
+        pendingRevocations[asset] = PendingRevocation(reason, block.timestamp + governanceDelay, true);
+    }
+
+    function executeAssetRevocation(address asset) external onlyRiskGovernance {
+        PendingRevocation memory pending = pendingRevocations[asset];
+        if (!pending.exists) revert InvalidStatus();
+        if (block.timestamp < pending.eta) revert TimelockNotExpired();
         assetStatus[asset] = AssetStatus.Revoked;
         if (marketOf[asset] != address(0)) marketStatus[marketOf[asset]] = AssetStatus.Revoked;
-        emit EligibleAssetRevoked(asset, reason);
+        delete pendingRevocations[asset];
+        emit EligibleAssetRevoked(asset, pending.reason);
     }
 
     function isEligibleAsset(address asset) public view returns (bool) {
