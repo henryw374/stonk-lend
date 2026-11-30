@@ -140,4 +140,81 @@ contract StonkLendTest is Test {
         vm.stopPrank();
         assertEq(market.debtWithInterest(borrower), 0);
     }
+
+    function testLiquidityProviderClaimAndWithdrawal() public {
+        address provider = makeAddr("provider");
+        usdc.mint(provider, 1_000e6);
+        vm.startPrank(provider);
+        usdc.approve(address(market), type(uint256).max);
+        market.supply(1_000e6);
+        vm.stopPrank();
+
+        assertEq(market.balanceOf(provider), 1_000e6);
+        assertEq(market.liquidityClaim(provider), 1_000e6);
+        assertEq(market.availableWithdrawal(provider), 1_000e6);
+
+        vm.prank(provider);
+        market.withdrawLiquidity(400e6);
+        assertEq(market.liquidityClaim(provider), 600e6);
+        assertEq(usdc.balanceOf(provider), 400e6);
+    }
+
+    function testUtilizationRateSnapshotChangesWithBorrowing() public {
+        market.withdrawLiquidity(99_000e6);
+        assertEq(market.utilizationBps(), 0);
+        assertEq(market.currentBorrowRateBps(), 500);
+
+        vm.prank(borrower);
+        market.deposit(10 ether);
+        vm.prank(borrower);
+        market.borrow(1_000e6);
+
+        assertGt(market.utilizationBps(), 0);
+        assertGt(market.currentBorrowRateBps(), 500);
+        (uint256 utilization, uint256 rate, uint256 timestamp) = market.rateSnapshot();
+        assertEq(utilization, market.utilizationBps());
+        assertEq(rate, market.currentBorrowRateBps());
+        assertEq(timestamp, block.timestamp);
+    }
+
+    function testBorrowerInterestAndProviderClaimReconcile() public {
+        address provider = makeAddr("provider");
+        usdc.mint(provider, 10_000e6);
+        vm.startPrank(provider);
+        usdc.approve(address(market), type(uint256).max);
+        market.supply(10_000e6);
+        vm.stopPrank();
+
+        vm.startPrank(borrower);
+        market.deposit(10 ether);
+        market.borrow(1_000e6);
+        uint256 claimBefore = market.liquidityClaim(provider);
+        vm.warp(block.timestamp + 365 days);
+        uint256 debt = market.debtWithInterest(borrower);
+        vm.stopPrank();
+
+        assertGt(debt, 1_000e6);
+        assertGt(market.liquidityClaim(provider), claimBefore);
+        assertEq(market.totalAssets(), market.cashLiquidity() + debt);
+    }
+
+    function testLiquidityWithdrawalCannotExceedAvailableCash() public {
+        market.withdrawLiquidity(100_000e6);
+        address provider = makeAddr("provider");
+        usdc.mint(provider, 1_000e6);
+        vm.startPrank(provider);
+        usdc.approve(address(market), type(uint256).max);
+        market.supply(1_000e6);
+        vm.stopPrank();
+
+        vm.startPrank(borrower);
+        market.deposit(10 ether);
+        market.borrow(1_000e6);
+        vm.stopPrank();
+
+        assertEq(market.availableWithdrawal(provider), 0);
+        vm.prank(provider);
+        vm.expectRevert(StonkLend.InsufficientLiquidity.selector);
+        market.withdrawLiquidity(1);
+    }
 }

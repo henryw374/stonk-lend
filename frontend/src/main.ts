@@ -64,8 +64,16 @@ async function load() {
     read<bigint>(lendAddress, stonkLendAbi, "price"),
     read<boolean>(stockAddress, mockStockAbi, "paused"),
   ]);
+  const [liquidity, utilization, rate] = await Promise.all([
+    read<bigint>(lendAddress, stonkLendAbi, "cashLiquidity"),
+    read<bigint>(lendAddress, stonkLendAbi, "utilizationBps"),
+    read<bigint>(lendAddress, stonkLendAbi, "currentBorrowRateBps"),
+  ]);
   set("m-stock", "mAAPL — Mock Tokenized AAPL");
   set("m-price", `$${formatUnits(price, 8)}`);
+  set("m-liquidity", usd6(liquidity));
+  set("m-utilization", `${(Number(utilization) / 100).toFixed(2)}%`);
+  set("m-rate", `${(Number(rate) / 100).toFixed(2)}% APR`);
   const depositTokenInput = document.getElementById("in-deposit-token") as HTMLInputElement;
   const withdrawTokenInput = document.getElementById("in-withdraw-token") as HTMLInputElement;
   if (!depositTokenInput.value) depositTokenInput.value = stockAddress;
@@ -76,6 +84,7 @@ async function load() {
     connectBtn.hidden = false;
     disconnectBtn.hidden = true;
     document.getElementById("position")!.hidden = true;
+    document.getElementById("liquidity")!.hidden = true;
     faucetStockBalance.textContent = "Connect wallet";
     faucetUsdcBalance.textContent = "Connect wallet";
     status.textContent = `Connected to ${lendAddress} on Base Sepolia. Connect a wallet to see your position.`;
@@ -87,6 +96,10 @@ async function load() {
   const [stockBalance, usdcBalance] = await Promise.all([
     read<bigint>(stockAddress, mockStockAbi, "balanceOf", [account]),
     read<bigint>(usdcAddress, mockUsdcAbi, "balanceOf", [account]),
+  ]);
+  const [claim, available] = await Promise.all([
+    read<bigint>(lendAddress, stonkLendAbi, "liquidityClaim", [account]),
+    read<bigint>(lendAddress, stonkLendAbi, "availableWithdrawal", [account]),
   ]);
   faucetStockBalance.textContent = `${formatEther(stockBalance)} mAAPL`;
   faucetUsdcBalance.textContent = `${formatUnits(usdcBalance, 6)} mUSDC`;
@@ -103,6 +116,9 @@ async function load() {
   set("p-maxborrow", usd6(maxBorrow));
   set("p-liqprice", debt === 0n ? "— (no debt)" : `$${formatUnits(liqPrice, 8)}`);
   set("p-hf", hfText(hf));
+  set("lp-claim", usd6(claim));
+  set("lp-available", usd6(available));
+  document.getElementById("liquidity")!.hidden = false;
   document.getElementById("position")!.hidden = false;
 
   const bar = document.getElementById("hfbar")!;
@@ -222,6 +238,14 @@ bind("btn-repay-all", async () => {
   if (debt === 0n) throw new Error("No debt to repay.");
   await ensureAllowance(usdcAddress!, debt);
   await writeLend("repay", [debt]);
+});
+bind("btn-supply", async () => {
+  const amt = amount("in-supply", 6);
+  await ensureAllowance(usdcAddress!, amt);
+  await writeLend("supply", [amt]);
+});
+bind("btn-withdraw-liquidity", async () => {
+  await writeLend("withdrawLiquidity", [amount("in-withdraw-liquidity", 6)]);
 });
 bind("btn-withdraw", async () => {
   const token = (document.getElementById("in-withdraw-token") as HTMLInputElement).value as Address;
