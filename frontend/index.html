@@ -22,6 +22,9 @@
           <div><dt>Liquidation threshold</dt><dd id="m-threshold">—</dd></div>
           <div><dt>Interest rate</dt><dd id="m-interest">—</dd></div>
           <div><dt>Liquidation bonus</dt><dd>5%</dd></div>
+          <div><dt>Available market liquidity</dt><dd id="m-liquidity">—</dd></div>
+          <div><dt>Market utilization</dt><dd id="m-utilization">—</dd></div>
+          <div><dt>Current borrow rate</dt><dd id="m-rate">—</dd></div>
         </dl>
       </section>
 
@@ -35,6 +38,22 @@
           <div><dt>Pending max LTV</dt><dd id="g-pending-ltv">—</dd></div>
         </dl>
         <p class="sub">Risk changes are market-scoped and become active only after the visible timelock. An impaired market blocks new exposure while repayment remains available.</p>
+      </section>
+
+      <section id="liquidity" hidden>
+        <h2>Liquidity Provider claim</h2>
+        <dl>
+          <div><dt>Your market claim</dt><dd id="lp-claim">—</dd></div>
+          <div><dt>Available to withdraw</dt><dd id="lp-available">—</dd></div>
+        </dl>
+        <div class="row">
+          <label>USDC to supply <input id="in-supply" type="number" min="0" step="any" placeholder="1000" /></label>
+          <button id="btn-supply" type="button">Supply liquidity</button>
+        </div>
+        <div class="row">
+          <label>USDC to withdraw <input id="in-withdraw-liquidity" type="number" min="0" step="any" placeholder="1000" /></label>
+          <button id="btn-withdraw-liquidity" type="button">Withdraw liquidity</button>
+        </div>
       </section>
 
       <section id="position" hidden>
