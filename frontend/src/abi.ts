@@ -1,6 +1,5 @@
-// Generated from out/*.sol/*.json (solc 0.8.20, 30 Nov 2026).
-// Regenerate after any contract change: re-run `forge build`, then
-// python3 /tmp/gen_abi.py (script kept out of the repo on purpose).
+// Generated from out/*.sol/*.json (solc 0.8.20).
+// Regenerated for the governed risk-control surface.
 
 export const stonkLendAbi = [
   {
@@ -23,6 +22,19 @@ export const stonkLendAbi = [
       }
     ],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "DEFAULT_GOVERNANCE_DELAY",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -91,12 +103,38 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "auctionDuration",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "borrow",
     "inputs": [
       {
         "name": "amount",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "cancelRiskParameter",
+    "inputs": [
+      {
+        "name": "parameter",
+        "type": "uint8",
+        "internalType": "enum StonkLend.RiskParameter"
       }
     ],
     "outputs": [],
@@ -212,6 +250,19 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "executeRiskParameter",
+    "inputs": [
+      {
+        "name": "parameter",
+        "type": "uint8",
+        "internalType": "enum StonkLend.RiskParameter"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "fundMarket",
     "inputs": [
       {
@@ -293,6 +344,19 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "governanceDelay",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "healthFactor",
     "inputs": [
       {
@@ -306,6 +370,19 @@ export const stonkLendAbi = [
         "name": "",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "impairmentReason",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
       }
     ],
     "stateMutability": "view"
@@ -364,6 +441,19 @@ export const stonkLendAbi = [
         "name": "",
         "type": "uint8",
         "internalType": "enum StonkLend.MarketState"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "maxAuctionDiscountBps",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -473,6 +563,40 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "pendingRiskChanges",
+    "inputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "enum StonkLend.RiskParameter"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "value",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "targetOracle",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "eta",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "exists",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "positions",
     "inputs": [
       {
@@ -540,12 +664,72 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "riskGovernance",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "scheduleRiskParameter",
+    "inputs": [
+      {
+        "name": "parameter",
+        "type": "uint8",
+        "internalType": "enum StonkLend.RiskParameter"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "targetOracle",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "actionId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "setMarketState",
     "inputs": [
       {
         "name": "state",
         "type": "uint8",
         "internalType": "enum StonkLend.MarketState"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setMarketState",
+    "inputs": [
+      {
+        "name": "state",
+        "type": "uint8",
+        "internalType": "enum StonkLend.MarketState"
+      },
+      {
+        "name": "reason",
+        "type": "bytes32",
+        "internalType": "bytes32"
       }
     ],
     "outputs": [],
@@ -660,6 +844,25 @@ export const stonkLendAbi = [
   },
   {
     "type": "event",
+    "name": "EmergencyMarketStateChanged",
+    "inputs": [
+      {
+        "name": "state",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "enum StonkLend.MarketState"
+      },
+      {
+        "name": "reason",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "MarketCreated",
     "inputs": [
       {
@@ -755,6 +958,75 @@ export const stonkLendAbi = [
   },
   {
     "type": "event",
+    "name": "RiskChangeActivated",
+    "inputs": [
+      {
+        "name": "parameter",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "enum StonkLend.RiskParameter"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "targetOracle",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "RiskChangeCancelled",
+    "inputs": [
+      {
+        "name": "parameter",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "enum StonkLend.RiskParameter"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "RiskChangeScheduled",
+    "inputs": [
+      {
+        "name": "parameter",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "enum StonkLend.RiskParameter"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "targetOracle",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "eta",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "Withdrawn",
     "inputs": [
       {
@@ -800,6 +1072,16 @@ export const stonkLendAbi = [
   {
     "type": "error",
     "name": "MarketNotActive",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NoPendingRiskChange",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotRiskGovernance",
     "inputs": []
   },
   {
@@ -852,6 +1134,11 @@ export const stonkLendAbi = [
   },
   {
     "type": "error",
+    "name": "TimelockNotExpired",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "UnsupportedCollateral",
     "inputs": []
   },
@@ -866,7 +1153,6 @@ export const stonkLendAbi = [
     "inputs": []
   }
 ] as const;
-
 export const mockStockAbi = [
   {
     "type": "constructor",

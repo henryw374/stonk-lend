@@ -29,26 +29,50 @@ contract StonkLend is Ownable, ReentrancyGuard {
     uint256 public constant HEALTH_FACTOR_SCALE = 1e18;
     uint256 public constant YEAR = 365 days;
     uint256 public constant DEFAULT_MAX_PRICE_AGE = 1 hours;
+    uint256 public constant DEFAULT_GOVERNANCE_DELAY = 2 days;
 
     IERC20 public immutable eligibleAsset;
     IERC20 public immutable canonicalStablecoin;
-    AggregatorV3Interface public immutable oracle;
+    AggregatorV3Interface public oracle;
     bytes32 public immutable marketId;
     uint8 public immutable assetDecimals;
-    uint8 public immutable oracleDecimals;
-    uint256 public immutable maxPriceAge;
+    uint8 public oracleDecimals;
+    uint256 public maxPriceAge;
 
-    uint256 public immutable maxLtvBps;
-    uint256 public immutable liquidationThresholdBps;
-    uint256 public immutable annualInterestBps;
+    uint256 public maxLtvBps;
+    uint256 public liquidationThresholdBps;
+    uint256 public annualInterestBps;
+    uint256 public auctionDuration;
+    uint256 public maxAuctionDiscountBps;
+    address public immutable riskGovernance;
+    uint256 public immutable governanceDelay;
 
     enum MarketState {
         Active,
         Impaired
     }
 
+    enum RiskParameter {
+        MaxLtvBps,
+        LiquidationThresholdBps,
+        AnnualInterestBps,
+        MaxPriceAge,
+        AuctionDuration,
+        MaxAuctionDiscountBps,
+        Oracle
+    }
+
+    struct PendingRiskChange {
+        uint256 value;
+        address targetOracle;
+        uint256 eta;
+        bool exists;
+    }
+
     MarketState public marketState;
+    bytes32 public impairmentReason;
     bool public immutable eligibleAssetApproved;
+    mapping(RiskParameter => PendingRiskChange) public pendingRiskChanges;
 
     struct Position {
         uint256 collateral;
@@ -62,6 +86,15 @@ contract StonkLend is Ownable, ReentrancyGuard {
     event EligibleAssetApproved(address indexed asset, address indexed oracle, bytes32 indexed marketId);
     event MarketCreated(bytes32 indexed marketId, address indexed asset, address indexed stablecoin);
     event MarketStateChanged(MarketState state);
+    event EmergencyMarketStateChanged(MarketState indexed state, bytes32 indexed reason);
+    event RiskChangeScheduled(
+        RiskParameter indexed parameter,
+        uint256 value,
+        address indexed targetOracle,
+        uint256 eta
+    );
+    event RiskChangeCancelled(RiskParameter indexed parameter);
+    event RiskChangeActivated(RiskParameter indexed parameter, uint256 value, address indexed targetOracle);
     event MarketFunded(address indexed provider, uint256 amount);
     event Deposited(address indexed borrower, uint256 amount);
     event Borrowed(address indexed borrower, uint256 amount);
@@ -79,6 +112,9 @@ contract StonkLend is Ownable, ReentrancyGuard {
     error CollateralTransfersPaused();
     error InvalidMarketParameters();
     error MarketNotActive();
+    error NotRiskGovernance();
+    error TimelockNotExpired();
+    error NoPendingRiskChange();
 
     constructor(address asset, address stablecoin, address feed) Ownable(msg.sender) {
         if (asset == address(0) || stablecoin == address(0) || feed == address(0) || asset == stablecoin) {
@@ -98,6 +134,10 @@ contract StonkLend is Ownable, ReentrancyGuard {
         maxLtvBps = 5_000;
         liquidationThresholdBps = 6_500;
         annualInterestBps = 500;
+        auctionDuration = 1 days;
+        maxAuctionDiscountBps = 1_000;
+        riskGovernance = msg.sender;
+        governanceDelay = DEFAULT_GOVERNANCE_DELAY;
         eligibleAssetApproved = true;
         marketState = MarketState.Active;
         _price();
@@ -115,9 +155,79 @@ contract StonkLend is Ownable, ReentrancyGuard {
         emit MarketFunded(msg.sender, amount);
     }
 
-    function setMarketState(MarketState state) external onlyOwner {
+    function setMarketState(MarketState state) external onlyRiskGovernance {
+        _setMarketState(state, bytes32(0));
+    }
+
+    function setMarketState(MarketState state, bytes32 reason) external onlyRiskGovernance {
+        _setMarketState(state, reason);
+    }
+
+    function _setMarketState(MarketState state, bytes32 reason) internal {
         marketState = state;
+        impairmentReason = state == MarketState.Impaired ? reason : bytes32(0);
         emit MarketStateChanged(state);
+        emit EmergencyMarketStateChanged(state, impairmentReason);
+    }
+
+    function scheduleRiskParameter(RiskParameter parameter, uint256 value, address targetOracle)
+        external
+        onlyRiskGovernance
+        returns (bytes32 actionId)
+    {
+        _validateRiskParameter(parameter, value, targetOracle);
+        uint256 eta = block.timestamp + governanceDelay;
+        pendingRiskChanges[parameter] =
+            PendingRiskChange({value: value, targetOracle: targetOracle, eta: eta, exists: true});
+        actionId = keccak256(abi.encode(marketId, parameter, value, targetOracle, eta));
+        emit RiskChangeScheduled(parameter, value, targetOracle, eta);
+    }
+
+    function cancelRiskParameter(RiskParameter parameter) external onlyRiskGovernance {
+        if (!pendingRiskChanges[parameter].exists) revert NoPendingRiskChange();
+        delete pendingRiskChanges[parameter];
+        emit RiskChangeCancelled(parameter);
+    }
+
+    function executeRiskParameter(RiskParameter parameter) external onlyRiskGovernance {
+        PendingRiskChange memory change = pendingRiskChanges[parameter];
+        if (!change.exists) revert NoPendingRiskChange();
+        if (block.timestamp < change.eta) revert TimelockNotExpired();
+        if (parameter == RiskParameter.MaxLtvBps) maxLtvBps = change.value;
+        else if (parameter == RiskParameter.LiquidationThresholdBps) liquidationThresholdBps = change.value;
+        else if (parameter == RiskParameter.AnnualInterestBps) annualInterestBps = change.value;
+        else if (parameter == RiskParameter.MaxPriceAge) maxPriceAge = change.value;
+        else if (parameter == RiskParameter.AuctionDuration) auctionDuration = change.value;
+        else if (parameter == RiskParameter.MaxAuctionDiscountBps) maxAuctionDiscountBps = change.value;
+        else {
+            oracle = AggregatorV3Interface(change.targetOracle);
+            oracleDecimals = oracle.decimals();
+        }
+        delete pendingRiskChanges[parameter];
+        emit RiskChangeActivated(parameter, change.value, change.targetOracle);
+    }
+
+    function _validateRiskParameter(RiskParameter parameter, uint256 value, address targetOracle) internal view {
+        if (parameter == RiskParameter.MaxLtvBps) {
+            if (value == 0 || value >= liquidationThresholdBps || value > 8_000) revert InvalidMarketParameters();
+        } else if (parameter == RiskParameter.LiquidationThresholdBps) {
+            if (value <= maxLtvBps || value > 9_500) revert InvalidMarketParameters();
+        } else if (parameter == RiskParameter.AnnualInterestBps) {
+            if (value > 5_000) revert InvalidMarketParameters();
+        } else if (parameter == RiskParameter.MaxPriceAge) {
+            if (value < 60 || value > 7 days) revert InvalidMarketParameters();
+        } else if (parameter == RiskParameter.AuctionDuration) {
+            if (value < 1 hours || value > 7 days) revert InvalidMarketParameters();
+        } else if (parameter == RiskParameter.MaxAuctionDiscountBps) {
+            if (value > 2_000) revert InvalidMarketParameters();
+        } else {
+            if (targetOracle == address(0) || targetOracle.code.length == 0) revert InvalidMarketParameters();
+            try AggregatorV3Interface(targetOracle).decimals() returns (uint8 decimals) {
+                if (decimals > 36) revert InvalidMarketParameters();
+            } catch {
+                revert InvalidMarketParameters();
+            }
+        }
     }
 
     // ---- Market views ----
@@ -281,6 +391,11 @@ contract StonkLend is Ownable, ReentrancyGuard {
 
     function _requireActive() internal view {
         if (marketState != MarketState.Active) revert MarketNotActive();
+    }
+
+    modifier onlyRiskGovernance() {
+        if (msg.sender != riskGovernance) revert NotRiskGovernance();
+        _;
     }
 
     function _accrue(address borrower) internal {

@@ -18,11 +18,23 @@
         <dl id="market">
           <div><dt>Collateral</dt><dd id="m-stock">—</dd></div>
           <div><dt>Stock price (feed)</dt><dd id="m-price">—</dd></div>
-          <div><dt>Max LTV</dt><dd>50%</dd></div>
-          <div><dt>Liquidation threshold</dt><dd>65%</dd></div>
-          <div><dt>Interest rate</dt><dd>5% APR (simple)</dd></div>
+          <div><dt>Max LTV</dt><dd id="m-ltv">—</dd></div>
+          <div><dt>Liquidation threshold</dt><dd id="m-threshold">—</dd></div>
+          <div><dt>Interest rate</dt><dd id="m-interest">—</dd></div>
           <div><dt>Liquidation bonus</dt><dd>5%</dd></div>
         </dl>
+      </section>
+
+      <section>
+        <h2>Risk Governance</h2>
+        <dl id="governance">
+          <div><dt>Governance authority</dt><dd id="g-authority">—</dd></div>
+          <div><dt>Market state</dt><dd id="g-state">—</dd></div>
+          <div><dt>Impairment reason</dt><dd id="g-reason">—</dd></div>
+          <div><dt>Timelock delay</dt><dd id="g-delay">—</dd></div>
+          <div><dt>Pending max LTV</dt><dd id="g-pending-ltv">—</dd></div>
+        </dl>
+        <p class="sub">Risk changes are market-scoped and become active only after the visible timelock. An impaired market blocks new exposure while repayment remains available.</p>
       </section>
 
       <section id="position" hidden>

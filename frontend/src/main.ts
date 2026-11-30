@@ -48,6 +48,10 @@ function hfText(hf: bigint): string {
   return (Number(hf) / 1e18).toFixed(2);
 }
 
+function governanceState(state: bigint): string {
+  return state === 0n ? "Active" : "Impaired";
+}
+
 async function load() {
   if (!import.meta.env.DEV) faucetSection.remove();
   if (!rpcUrl || !lendAddress || !stockAddress || !usdcAddress || !feedAddress) {
@@ -60,18 +64,33 @@ async function load() {
     client.readContract({ address, abi: abi as never, functionName: functionName as never, args: args as never }) as Promise<T>;
 
   faucetSection.hidden = false;
-  const [price, paused] = await Promise.all([
+  const [price, paused, governance, state, reason, delay, pendingLtv, maxLtv, threshold, annualRate] = await Promise.all([
     read<bigint>(lendAddress, stonkLendAbi, "price"),
     read<boolean>(stockAddress, mockStockAbi, "paused"),
+    read<Address>(lendAddress, stonkLendAbi, "riskGovernance"),
+    read<bigint>(lendAddress, stonkLendAbi, "marketState"),
+    read<`0x${string}`>(lendAddress, stonkLendAbi, "impairmentReason"),
+    read<bigint>(lendAddress, stonkLendAbi, "governanceDelay"),
+    read<[bigint, Address, bigint, boolean]>(lendAddress, stonkLendAbi, "pendingRiskChanges", [0]),
+    read<bigint>(lendAddress, stonkLendAbi, "maxLtvBps"),
+    read<bigint>(lendAddress, stonkLendAbi, "liquidationThresholdBps"),
+    read<bigint>(lendAddress, stonkLendAbi, "annualInterestBps"),
   ]);
-  set("m-stock", "mAAPL — Mock Tokenized AAPL");
-  set("m-price", `$${formatUnits(price, 8)}`);
   const depositTokenInput = document.getElementById("in-deposit-token") as HTMLInputElement;
   const withdrawTokenInput = document.getElementById("in-withdraw-token") as HTMLInputElement;
   if (!depositTokenInput.value) depositTokenInput.value = stockAddress;
   if (!withdrawTokenInput.value) withdrawTokenInput.value = stockAddress;
   document.getElementById("paused")!.hidden = !paused;
-
+  set("g-authority", governance);
+  set("g-state", governanceState(state));
+  set("g-reason", state === 0n ? "—" : reason);
+  set("g-delay", `${Number(delay) / 86400} days`);
+  set("g-pending-ltv", pendingLtv[3] ? `${Number(pendingLtv[0]) / 100}% (activates ${new Date(Number(pendingLtv[2]) * 1000).toLocaleString()})` : "None");
+  set("m-stock", "mAAPL — Mock Tokenized AAPL");
+  set("m-price", `$${formatUnits(price, 8)}`);
+  set("m-ltv", `${Number(maxLtv) / 100}%`);
+  set("m-threshold", `${Number(threshold) / 100}%`);
+  set("m-interest", `${Number(annualRate) / 100}% APR (simple)`);
   if (!account) {
     connectBtn.hidden = false;
     disconnectBtn.hidden = true;
