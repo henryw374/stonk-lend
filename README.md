@@ -21,7 +21,7 @@ wip
 | Initial collateral | `MockStockToken` — "Mock Tokenized AAPL" (mAAPL), 18 decimals, owner-mintable, pausable. The deployment creates one approved isolated market. | Trusted tokenized stock tokens, each paired with a trusted Chainlink feed |
 | Debt | `MockUSDC` — 6 decimals, owner-mintable | Real USDC on Base (contract address: _placeholder — verify on Basescan_) |
 | Price | `MockPriceFeed` — Chainlink AggregatorV3-compatible, 8 decimals, owner-settable, starts at $250 | A real Chainlink price feed for the stock (address: _placeholder — verify on Basescan / Chainlink docs_) |
-| Liquidation market | Not part of this borrower vertical slice; unsafe positions remain observable through health views | A bounded Dutch Auction (ticket 04) |
+| Liquidation market | Bounded Dutch Auctions against unsafe positions; testnet-only mock integrations | A production Dutch Auction with issuer/compliance-aware collateral transfer |
 
 Everything on-chain here is a mock, and the code is honest about it: the
 contract never hard-codes a price — it only reads the injected feed.
@@ -44,6 +44,11 @@ contract never hard-codes a price — it only reads the injected feed.
   principal). Works even while transfers are paused — it only moves USDC.
 - `withdraw(amount)`: take collateral back only if the remaining position stays
   above the liquidation threshold (health factor ≥ 1).
+- `startAuction(borrower, collateralAmount)`: offer collateral from an unsafe
+  position through a bounded Dutch Auction. `buyAuction(auctionId, amount)`
+  pays native USDC atomically and receives the offered Eligible Asset at the
+  current capped auction price. Auctions expire after their configured
+  duration and cannot settle while the market is impaired.
 - Views: `healthFactor(user)` (scaled 1e18; < 1e18 = liquidatable, infinite
   with no debt), `maxBorrowable(user)`, `collateralValue(user)`,
   `debtWithInterest(user)`, `liquidationPrice(user)`, and
@@ -145,13 +150,15 @@ owner-mintable mock tokens. ABIs in
   assumptions: the owner funds the pool and owns the mocks (price + pause).
   On mainnet the price feed would be a real Chainlink feed and the token a
   real tokenized stock — neither is controlled by the protocol owner.
-- Borrowing avoids a sale but adds debt and liquidation risk: a ~23% price
-  fall liquidates a max-LTV position, and a paused market can delay
-  liquidation while the position keeps losing value.
+- **Liquidation is bounded.** Borrowing avoids a sale but adds debt and
+  liquidation risk: a ~23% price
+  fall liquidates a max-LTV position. Unsafe positions are resolved through
+  bounded Dutch Auctions; a paused market blocks auction settlement while
+  repayment remains available.
 
 ## Next steps
 
-1. ~~`forge test`~~ — done, 13 passed.
+1. ~~`forge test`~~ — done, including auction settlement and impairment cases.
 2. ~~Frontend~~ — done, `npm run build` passes.
 3. Deploy to Base Sepolia, fill in `frontend/.env`, run the demo flow.
 4. Push to GitHub, pin the repo, record the video demo, submit before

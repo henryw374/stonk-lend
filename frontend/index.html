@@ -79,6 +79,29 @@
         <p class="sub" id="hf-note">Health factor 1.00 = liquidatable. Below 1.00 anyone may liquidate you.</p>
       </section>
 
+      <section id="auction">
+        <h2>Liquidation Dutch Auction</h2>
+        <p class="sub">Unsafe positions can be offered through a bounded, time-limited sale. Settlement is disabled while the market is impaired.</p>
+        <dl>
+          <div><dt>Auction status</dt><dd id="a-status">No active auction</dd></div>
+          <div><dt>Borrower</dt><dd id="a-borrower">—</dd></div>
+          <div><dt>Collateral remaining</dt><dd id="a-collateral">—</dd></div>
+          <div><dt>Debt remaining</dt><dd id="a-debt">—</dd></div>
+          <div><dt>Current price</dt><dd id="a-price">—</dd></div>
+          <div><dt>Expires</dt><dd id="a-expiry">—</dd></div>
+        </dl>
+        <div class="row">
+          <label>Unsafe borrower <input id="in-auction-borrower" type="text" placeholder="Borrower address" /></label>
+          <label>Collateral to offer <input id="in-auction-collateral" type="number" min="0" step="any" placeholder="10" /></label>
+          <button id="btn-start-auction" type="button">Start auction</button>
+        </div>
+        <div class="row">
+          <label>Collateral to buy <input id="in-auction-buy" type="number" min="0" step="any" placeholder="1" /></label>
+          <button id="btn-buy-auction" type="button">Buy collateral</button>
+          <button id="btn-expire-auction" type="button">Expire auction</button>
+        </div>
+      </section>
+
       <section>
         <h2>Deposit → borrow → repay → withdraw</h2>
         <div class="row">
