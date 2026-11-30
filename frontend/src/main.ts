@@ -48,6 +48,17 @@ function hfText(hf: bigint): string {
   return (Number(hf) / 1e18).toFixed(2);
 }
 
+function impairmentText(reason: bigint): string {
+  return [
+    "No impairment",
+    "Stale oracle",
+    "Invalid oracle",
+    "Oracle unavailable",
+    "Collateral transfers paused",
+    "Governance impairment",
+  ][Number(reason)] ?? "Unknown impairment";
+}
+
 async function load() {
   if (!import.meta.env.DEV) faucetSection.remove();
   if (!rpcUrl || !lendAddress || !stockAddress || !usdcAddress || !feedAddress) {
@@ -60,12 +71,26 @@ async function load() {
     client.readContract({ address, abi: abi as never, functionName: functionName as never, args: args as never }) as Promise<T>;
 
   faucetSection.hidden = false;
-  const [price, paused] = await Promise.all([
-    read<bigint>(lendAddress, stonkLendAbi, "price"),
+  const [marketStatus, paused] = await Promise.all([
+    read<[bigint, bigint, boolean, boolean]>(lendAddress, stonkLendAbi, "getMarketStatus"),
     read<boolean>(stockAddress, mockStockAbi, "paused"),
   ]);
+  const [state, reason, oracleHealthy, transfersLive] = marketStatus;
+  const marketStateEl = document.getElementById("market-state")!;
+  const impaired = state !== 0n || !oracleHealthy || !transfersLive;
+  marketStateEl.classList.toggle("warn", impaired);
+  set("m-state", state === 0n ? "Active" : "Impaired");
+  set("m-reason", impairmentText(reason));
+  set(
+    "m-actions",
+    impaired
+      ? "Borrowing, deposits, and withdrawals are blocked while this market is impaired. Repay remains available; governance can recover after safety conditions are restored."
+      : "Deposits, borrowing, repayment, and safe withdrawals are available.",
+  );
+  (document.getElementById("btn-recover") as HTMLButtonElement).hidden = !impaired;
+  const price = await read<bigint>(lendAddress, stonkLendAbi, "price").catch(() => 0n);
   set("m-stock", "mAAPL — Mock Tokenized AAPL");
-  set("m-price", `$${formatUnits(price, 8)}`);
+  set("m-price", price === 0n ? "Unavailable while impaired" : `$${formatUnits(price, 8)}`);
   const depositTokenInput = document.getElementById("in-deposit-token") as HTMLInputElement;
   const withdrawTokenInput = document.getElementById("in-withdraw-token") as HTMLInputElement;
   if (!depositTokenInput.value) depositTokenInput.value = stockAddress;
@@ -227,6 +252,9 @@ bind("btn-withdraw", async () => {
   const token = (document.getElementById("in-withdraw-token") as HTMLInputElement).value as Address;
   if (!/^0x[0-9a-fA-F]{40}$/.test(token)) throw new Error("Enter a valid registered token address.");
   await writeLend("withdraw", [token, await tokenAmount("in-withdraw", token)]);
+});
+bind("btn-recover", async () => {
+  await writeLend("recoverMarket", []);
 });
 // Stress scenario: move the mock feed and pause the mock token.
 // Only the mock owner's wallet can call these — anyone else gets a revert.

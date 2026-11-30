@@ -293,6 +293,34 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "getMarketStatus",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "state",
+        "type": "uint8",
+        "internalType": "enum StonkLend.MarketState"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "internalType": "enum StonkLend.ImpairmentReason"
+      },
+      {
+        "name": "oracleHealthy",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "transfersLive",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "healthFactor",
     "inputs": [
       {
@@ -306,6 +334,19 @@ export const stonkLendAbi = [
         "name": "",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "impairmentReason",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "enum StonkLend.ImpairmentReason"
       }
     ],
     "stateMutability": "view"
@@ -520,6 +561,20 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "recoverMarket",
+    "inputs": [],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "refreshMarketState",
+    "inputs": [],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "renounceOwnership",
     "inputs": [],
     "outputs": [],
@@ -704,6 +759,25 @@ export const stonkLendAbi = [
   },
   {
     "type": "event",
+    "name": "MarketImpairmentChanged",
+    "inputs": [
+      {
+        "name": "state",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "enum StonkLend.MarketState"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "enum StonkLend.ImpairmentReason"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "MarketStateChanged",
     "inputs": [
       {
@@ -865,7 +939,7 @@ export const stonkLendAbi = [
     "name": "ZeroAmount",
     "inputs": []
   }
-] as const;
+];
 
 export const mockStockAbi = [
   {

@@ -140,4 +140,87 @@ contract StonkLendTest is Test {
         vm.stopPrank();
         assertEq(market.debtWithInterest(borrower), 0);
     }
+
+    function testStaleOracleImpairmentIsObservableAndRequiresRecovery() public {
+        vm.startPrank(borrower);
+        market.deposit(10 ether);
+        market.borrow(500e6);
+        vm.stopPrank();
+        vm.warp(block.timestamp + market.maxPriceAge() + 1);
+        market.refreshMarketState();
+
+        assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Impaired));
+        assertEq(uint8(market.impairmentReason()), uint8(StonkLend.ImpairmentReason.StaleOracle));
+        vm.expectRevert(StonkLend.MarketNotActive.selector);
+        vm.prank(borrower);
+        market.borrow(1);
+
+        vm.prank(borrower);
+        market.repay(1);
+
+        feed.setPrice(250e8);
+        market.recoverMarket();
+        assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Active));
+        assertEq(uint8(market.impairmentReason()), uint8(StonkLend.ImpairmentReason.None));
+    }
+
+    function testPausedCollateralAutomaticallyImpairsOnlyThisMarket() public {
+        stock.pause();
+        market.refreshMarketState();
+
+        assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Impaired));
+        assertEq(
+            uint8(market.impairmentReason()),
+            uint8(StonkLend.ImpairmentReason.CollateralTransfersPaused)
+        );
+        vm.expectRevert(StonkLend.CollateralTransfersPaused.selector);
+        vm.prank(borrower);
+        market.deposit(1 ether);
+
+        stock.unpause();
+        market.recoverMarket();
+        assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Active));
+    }
+
+    function testInvalidOracleImpairmentCannotBeRecoveredUntilHealthy() public {
+        MutableTestFeed invalidatingFeed = new MutableTestFeed(250e8);
+        StonkLend secondMarket = new StonkLend(address(stock), address(usdc), address(invalidatingFeed));
+        invalidatingFeed.setInvalid(true);
+
+        secondMarket.refreshMarketState();
+        assertEq(uint8(secondMarket.marketState()), uint8(StonkLend.MarketState.Impaired));
+        assertEq(uint8(secondMarket.impairmentReason()), uint8(StonkLend.ImpairmentReason.InvalidOracle));
+        vm.expectRevert(StonkLend.MarketNotActive.selector);
+        secondMarket.recoverMarket();
+
+        invalidatingFeed.setInvalid(false);
+        secondMarket.recoverMarket();
+        assertEq(uint8(secondMarket.marketState()), uint8(StonkLend.MarketState.Active));
+    }
+}
+
+contract MutableTestFeed {
+    int256 public answer;
+    bool public invalid;
+
+    constructor(int256 initialAnswer) {
+        answer = initialAnswer;
+    }
+
+    function decimals() external pure returns (uint8) {
+        return 8;
+    }
+
+    function setInvalid(bool value) external {
+        invalid = value;
+    }
+
+    function latestRoundData()
+        external
+        view
+        returns (uint80, int256, uint256, uint256, uint80)
+    {
+        int256 value = invalid ? int256(0) : answer;
+        return (1, value, block.timestamp, block.timestamp, 1);
+    }
 }
