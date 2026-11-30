@@ -140,4 +140,84 @@ contract StonkLendTest is Test {
         vm.stopPrank();
         assertEq(market.debtWithInterest(borrower), 0);
     }
+
+    function testGovernanceSchedulesAndActivatesBoundedRiskChangeAfterDelay() public {
+        bytes32 actionId = market.scheduleRiskParameter(
+            StonkLend.RiskParameter.MaxLtvBps,
+            4_000,
+            address(0)
+        );
+        assertTrue(actionId != bytes32(0));
+        (uint256 value, address targetOracle, uint256 eta, bool exists) =
+            market.pendingRiskChanges(StonkLend.RiskParameter.MaxLtvBps);
+        assertEq(value, 4_000);
+        assertEq(targetOracle, address(0));
+        assertEq(eta, block.timestamp + market.governanceDelay());
+        assertTrue(exists);
+
+        vm.expectRevert(StonkLend.TimelockNotExpired.selector);
+        market.executeRiskParameter(StonkLend.RiskParameter.MaxLtvBps);
+        vm.warp(eta);
+        market.executeRiskParameter(StonkLend.RiskParameter.MaxLtvBps);
+        assertEq(market.maxLtvBps(), 4_000);
+        (, , , exists) = market.pendingRiskChanges(StonkLend.RiskParameter.MaxLtvBps);
+        assertFalse(exists);
+    }
+
+    function testGovernanceReplacementAndCancellationAreObservable() public {
+        market.scheduleRiskParameter(StonkLend.RiskParameter.AnnualInterestBps, 700, address(0));
+        market.scheduleRiskParameter(StonkLend.RiskParameter.AnnualInterestBps, 900, address(0));
+        (uint256 value,,,) = market.pendingRiskChanges(StonkLend.RiskParameter.AnnualInterestBps);
+        assertEq(value, 900);
+        market.cancelRiskParameter(StonkLend.RiskParameter.AnnualInterestBps);
+        (,,, bool exists) = market.pendingRiskChanges(StonkLend.RiskParameter.AnnualInterestBps);
+        assertFalse(exists);
+    }
+
+    function testUnauthorizedCannotScheduleOrImpair() public {
+        vm.startPrank(other);
+        vm.expectRevert(StonkLend.NotRiskGovernance.selector);
+        market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 4_000, address(0));
+        vm.expectRevert(StonkLend.NotRiskGovernance.selector);
+        market.setMarketState(StonkLend.MarketState.Impaired, keccak256("oracle"));
+        vm.stopPrank();
+    }
+
+    function testParameterBoundsAndEmergencyReason() public {
+        vm.expectRevert(StonkLend.InvalidMarketParameters.selector);
+        market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 9_000, address(0));
+        vm.expectRevert(StonkLend.InvalidMarketParameters.selector);
+        market.scheduleRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps, 4_000, address(0));
+
+        bytes32 reason = keccak256("oracle-stale");
+        market.setMarketState(StonkLend.MarketState.Impaired, reason);
+        assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Impaired));
+        assertEq(market.impairmentReason(), reason);
+        market.setMarketState(StonkLend.MarketState.Active, bytes32(0));
+        assertEq(market.impairmentReason(), bytes32(0));
+    }
+
+    function testRiskControlsAreMarketScoped() public {
+        MockStockToken secondStock = new MockStockToken();
+        MockPriceFeed secondFeed = new MockPriceFeed(100e8);
+        StonkLend secondMarket = new StonkLend(address(secondStock), address(usdc), address(secondFeed));
+
+        market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 4_000, address(0));
+        vm.warp(block.timestamp + market.governanceDelay());
+        market.executeRiskParameter(StonkLend.RiskParameter.MaxLtvBps);
+
+        assertEq(market.maxLtvBps(), 4_000);
+        assertEq(secondMarket.maxLtvBps(), 5_000);
+        assertEq(uint8(secondMarket.marketState()), uint8(StonkLend.MarketState.Active));
+    }
+
+    function testOracleReplacementIsTimelockedAndUpdatesMarketFeed() public {
+        MockPriceFeed replacement = new MockPriceFeed(300e8);
+        market.scheduleRiskParameter(StonkLend.RiskParameter.Oracle, 0, address(replacement));
+        vm.warp(block.timestamp + market.governanceDelay());
+        replacement.setPrice(300e8);
+        market.executeRiskParameter(StonkLend.RiskParameter.Oracle);
+        assertEq(address(market.oracle()), address(replacement));
+        assertEq(market.price(), 300e8);
+    }
 }
