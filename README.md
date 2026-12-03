@@ -111,124 +111,35 @@ forge test --match-path test/StonkLendFactory.t.sol
 forge test --match-test testMarketCanBeUpgradedByRiskGovernanceWithoutLosingState
 ```
 
-## Run locally with Anvil
+## Run locally
 
-The local workflow is a fork of Base Mainnet, not a standalone mock chain.
-Anvil preserves the deployed Base USDC, Coinbase B20 token contracts, and
-Chainlink NAV feeds while allowing test-only impersonation and account funding.
+The local workflow forks Base Mainnet at chain ID `31337`, deploys the
+catalog-backed contracts, seeds two non-deployer Anvil wallets with native
+USDC and selected B20 assets, writes `frontend/.env`, and starts Vite.
 
-1. Fetch or refresh the catalog snapshot when online. The checked-in snapshot
-   is used automatically when the API is unavailable:
-
-   ```bash
-   node scripts/fetch-coinbase-catalog.mjs
-   ```
-
-2. Start Anvil with Base Mainnet as its upstream fork. Keep this terminal
-   running:
-
-   ```bash
-   export BASE_MAINNET_RPC_URL=https://mainnet.base.org
-   anvil \
-     --fork-url "$BASE_MAINNET_RPC_URL" \
-     --chain-id 31337 \
-     --disable-code-size-limit
-   ```
-
-3. In another terminal, deploy the registry and factory using the catalog
-   snapshot. The default Anvil account is the deployer/governance account.
-   No markets are activated by default; users activate them permissionlessly.
-
-   ```bash
-   export FORK_RPC_URL=http://127.0.0.1:8545
-   export DEPLOYER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
-   export GOVERNANCE_DELAY=0
-   # Optional: export ACTIVATE_SYMBOLS=TSLAc,AAPLc
-
-   forge script script/DeployBaseFork.s.sol \
-     --rpc-url "$FORK_RPC_URL" \
-     --private-key "$DEPLOYER_PRIVATE_KEY" \
-     --broadcast
-   ```
-
-   `DeployBaseFork.s.sol` deploys the implementation, deterministic factory,
-   and registry, then records every catalog entry with its Chainlink NAV feed.
-   It also writes `frontend/.env` with `VITE_CHAIN_ID=31337`,
-   `VITE_RPC_URL`, and the deployed registry address. If `ACTIVATE_SYMBOLS`
-   is unset, all markets remain eligible but inactive. Override
-   `FRONTEND_ENV_PATH` or `FRONTEND_RPC_URL` when needed.
-
-4. Seed non-deployer Anvil wallets with ETH for gas, native Base USDC, and
-   selected real B20 tokens. The seeder impersonates a suitable Base holder
-   or pool and transfers tokens to the target wallet; it does not use the
-   deployer as the test user.
-
-   ```bash
-   export WALLET_B=0x70997970C51812dc3A010C7d01b50e0d17dc79C8
-   export WALLET_C=0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC
-
-   SEED_USDC_UNITS=50000 SEED_STOCK_UNITS=25 \
-     node scripts/seed-fork-wallet.mjs "$WALLET_B" TSLAc,AAPLc
-
-   SEED_USDC_UNITS=25000 SEED_STOCK_UNITS=10 \
-     node scripts/seed-fork-wallet.mjs "$WALLET_C" NVDAc,GOOGLc
-   ```
-
-   Omit the symbol list or pass `ALL` only when intentionally seeding the
-   whole catalog. Override `RPC_URL`, `SEED_USDC_UNITS`, `SEED_STOCK_UNITS`,
-   `CATALOG_PATH`, or `SEED_WALLET` as needed. Repeat the command for each
-   independent test wallet.
-
-5. Configure the frontend against the local fork and the deployed registry:
-
-   ```dotenv
-   VITE_CHAIN_ID=31337
-   VITE_RPC_URL=http://127.0.0.1:8545
-   VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS=0x...
-   ```
-
-   Connect the seeded non-deployer wallets. They can browse the catalog,
-   activate a held B20 market in one transaction, supply USDC, and use the
-   isolated market. The deployer is governance and should not be used as the
-   borrower or liquidity-provider test account.
-
-   Anvil pks
-
-Deployer
-
-(0) 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
-
-Wallet B
-
-(1) 0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d
-
-Wallet C
-
-(2) 0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a
-
-## Run the frontend
-
-Create `frontend/.env` with the target chain, RPC URL, and registry address
-printed by the deployment. For the local Base Mainnet fork:
-
-```dotenv
-VITE_CHAIN_ID=31337
-VITE_RPC_URL=http://127.0.0.1:8545
-VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS=0x...
-```
-
-The frontend discovers the full catalog from the registry, scans the connected
-wallet's USDC and B20 balances, and exposes permissionless activation for
-eligible assets. Base Sepolia remains available only through the mock
-`Deploy.s.sol` path by setting `VITE_CHAIN_ID=84532` and its local RPC URL.
-
-Start the app:
+Run everything from the repository root:
 
 ```bash
-cd frontend
-npm install
-npm run dev
+./scripts/run-local.sh
 ```
+
+The default test wallets are:
+
+- Wallet B: `0x70997970C51812dc3A010C7d01b50e0d17dc79C8`
+- Wallet C: `0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC`
+
+The script uses the checked-in catalog snapshot when the Coinbase API is
+unavailable. Override `BASE_MAINNET_RPC_URL`, `FORK_RPC_URL`,
+`DEPLOYER_PRIVATE_KEY`, `GOVERNANCE_DELAY`, `SEED_WALLET_B`,
+`SEED_WALLET_C`, `SEED_SYMBOLS_B`, `SEED_SYMBOLS_C`,
+`SEED_USDC_UNITS_B`, `SEED_USDC_UNITS_C`, `SEED_STOCK_UNITS_B`, or
+`SEED_STOCK_UNITS_C` before running it. Press Ctrl-C to stop both Vite and
+Anvil. Connect a seeded non-deployer wallet in e.g. MetaMask using chain ID
+`31337`; the deployer account is governance and should not be used as a
+borrower or liquidity provider.
+
+Base Sepolia remains available through the mock `Deploy.s.sol` path. Its
+frontend can still be run separately with `cd frontend && npm run dev`.
 
 For a production build:
 

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+BASE_MAINNET_RPC_URL="${BASE_MAINNET_RPC_URL:-https://mainnet.base.org}"
+FORK_RPC_URL="${FORK_RPC_URL:-http://127.0.0.1:8545}"
+DEPLOYER_PRIVATE_KEY="${DEPLOYER_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80}"
+GOVERNANCE_DELAY="${GOVERNANCE_DELAY:-0}"
+ANVIL_CHAIN_ID="${ANVIL_CHAIN_ID:-31337}"
+SEED_WALLET_B="${SEED_WALLET_B:-0x70997970C51812dc3A010C7d01b50e0d17dc79C8}"
+SEED_WALLET_C="${SEED_WALLET_C:-0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC}"
+SEED_SYMBOLS_B="${SEED_SYMBOLS_B:-TSLAc,AAPLc}"
+SEED_SYMBOLS_C="${SEED_SYMBOLS_C:-NVDAc,GOOGLc}"
+ANVIL_LOG="$(mktemp)"
+ANVIL_PID=""
+export BASE_MAINNET_RPC_URL
+
+cleanup() {
+  if [[ -n "$ANVIL_PID" ]] && kill -0 "$ANVIL_PID" 2>/dev/null; then
+    kill "$ANVIL_PID"
+    wait "$ANVIL_PID" 2>/dev/null || true
+  fi
+  rm -f "$ANVIL_LOG"
+}
+trap cleanup EXIT INT TERM
+
+for command in anvil cast forge node npm; do
+  command -v "$command" >/dev/null || {
+    echo "Missing required command: $command" >&2
+    exit 1
+  }
+done
+
+echo "Starting Anvil Base Mainnet fork on chain ID $ANVIL_CHAIN_ID..."
+anvil \
+  --fork-url "$BASE_MAINNET_RPC_URL" \
+  --chain-id "$ANVIL_CHAIN_ID" \
+  --disable-code-size-limit >"$ANVIL_LOG" 2>&1 &
+ANVIL_PID=$!
+sleep 0.25
+if ! kill -0 "$ANVIL_PID" 2>/dev/null; then
+  echo "Anvil failed to start. Output:" >&2
+  cat "$ANVIL_LOG" >&2
+  exit 1
+fi
+
+for _ in {1..60}; do
+  if cast chain-id --rpc-url "$FORK_RPC_URL" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.25
+done
+cast chain-id --rpc-url "$FORK_RPC_URL" >/dev/null || {
+  echo "Anvil did not become ready. Output:" >&2
+  cat "$ANVIL_LOG" >&2
+  exit 1
+}
+
+echo "Refreshing the Coinbase catalog snapshot..."
+node scripts/fetch-coinbase-catalog.mjs
+
+echo "Deploying registry, factory, and implementation..."
+GOVERNANCE_DELAY="$GOVERNANCE_DELAY" \
+  forge script script/DeployBaseFork.s.sol \
+    --rpc-url "$FORK_RPC_URL" \
+    --private-key "$DEPLOYER_PRIVATE_KEY" \
+    --broadcast
+
+echo "Seeding wallet B with USDC and B20 assets..."
+RPC_URL="$FORK_RPC_URL" \
+  SEED_USDC_UNITS="${SEED_USDC_UNITS_B:-50000}" \
+  SEED_STOCK_UNITS="${SEED_STOCK_UNITS_B:-25}" \
+  node scripts/seed-fork-wallet.mjs "$SEED_WALLET_B" "$SEED_SYMBOLS_B"
+
+echo "Seeding wallet C with USDC and B20 assets..."
+RPC_URL="$FORK_RPC_URL" \
+  SEED_USDC_UNITS="${SEED_USDC_UNITS_C:-25000}" \
+  SEED_STOCK_UNITS="${SEED_STOCK_UNITS_C:-10}" \
+  node scripts/seed-fork-wallet.mjs "$SEED_WALLET_C" "$SEED_SYMBOLS_C"
+
+if [[ ! -d frontend/node_modules ]]; then
+  echo "Installing frontend dependencies..."
+  (cd frontend && npm install)
+fi
+
+echo "Frontend environment written to frontend/.env."
+echo "Connect wallet B or C in MetaMask on chain ID $ANVIL_CHAIN_ID."
+echo "Starting Vite; press Ctrl-C to stop the frontend and Anvil."
+(cd frontend && npm run dev -- --host 127.0.0.1)
