@@ -7,6 +7,7 @@ import {MockPriceFeed} from "../src/MockPriceFeed.sol";
 import {MockStockToken} from "../src/MockStockToken.sol";
 import {MockUSDC} from "../src/MockUSDC.sol";
 import {StonkLend} from "../src/StonkLend.sol";
+import {StonkLendFactory} from "../src/StonkLendFactory.sol";
 
 contract AssetDiscoveryRegistryTest is Test {
     AssetDiscoveryRegistry public registry;
@@ -14,6 +15,7 @@ contract AssetDiscoveryRegistryTest is Test {
     MockUSDC public usdc;
     MockPriceFeed public feed;
     StonkLend public market;
+    StonkLendFactory public factory;
 
     address public governance = makeAddr("governance");
     address public observer = makeAddr("observer");
@@ -24,7 +26,14 @@ contract AssetDiscoveryRegistryTest is Test {
         feed = new MockPriceFeed(250e8);
         vm.prank(governance);
         registry = new AssetDiscoveryRegistry(2 days, address(usdc));
-        market = new StonkLend(address(stock), address(usdc), address(feed), address(registry));
+        vm.prank(governance);
+        factory = new StonkLendFactory(address(new StonkLend()));
+        market = _deployMarket(address(stock), address(usdc), address(feed));
+    }
+
+    function _deployMarket(address asset, address stablecoin, address oracle) internal returns (StonkLend) {
+        vm.prank(governance);
+        return StonkLend(factory.deployMarket(asset, stablecoin, oracle, address(registry)));
     }
 
     function testDiscoveryMetadataDoesNotGrantEligibilityOrMarketAccess() public {
@@ -45,8 +54,7 @@ contract AssetDiscoveryRegistryTest is Test {
 
     function testActivationRequiresCanonicalStablecoin() public {
         MockUSDC arbitraryStablecoin = new MockUSDC();
-        StonkLend wrongMarket =
-            new StonkLend(address(stock), address(arbitraryStablecoin), address(feed), address(registry));
+        StonkLend wrongMarket = _deployMarket(address(stock), address(arbitraryStablecoin), address(feed));
         vm.prank(observer);
         registry.recordDiscovery(keccak256("canonical-check"), address(stock), "mAAPL", "Mock Tokenized AAPL", "uri");
         vm.prank(governance);
@@ -120,8 +128,7 @@ contract AssetDiscoveryRegistryTest is Test {
     function testActiveMarketsCanBeEnumeratedForMarketSelection() public {
         MockStockToken secondStock = new MockStockToken();
         MockPriceFeed secondFeed = new MockPriceFeed(100e8);
-        StonkLend secondMarket =
-            new StonkLend(address(secondStock), address(usdc), address(secondFeed), address(registry));
+        StonkLend secondMarket = _deployMarket(address(secondStock), address(usdc), address(secondFeed));
         vm.prank(observer);
         registry.recordDiscovery(
             keccak256("coinbase:mAAPL"), address(stock), "mAAPL", "Mock Tokenized AAPL", "testnet://mAAPL"

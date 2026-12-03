@@ -7,6 +7,7 @@ import {MockStockToken} from "../src/MockStockToken.sol";
 import {MockUSDC} from "../src/MockUSDC.sol";
 import {MockPriceFeed} from "../src/MockPriceFeed.sol";
 import {AssetDiscoveryRegistry} from "../src/AssetDiscoveryRegistry.sol";
+import {StonkLendFactory} from "../src/StonkLendFactory.sol";
 
 contract StonkLendTest is Test {
     event AuctionSettled(
@@ -23,24 +24,39 @@ contract StonkLendTest is Test {
     MockUSDC public usdc;
     MockPriceFeed public feed;
     AssetDiscoveryRegistry public registry;
+    StonkLendFactory public factory;
 
     address public borrower = makeAddr("borrower");
     address public other = makeAddr("other");
 
+    uint256 internal constant INITIAL_PRICE = 250e8;
+    uint256 internal constant AUCTION_PRICE = 175e8;
+    uint256 internal constant RECOVERY_PRICE = 1e8;
+    uint256 internal constant MARKET_LIQUIDITY = 100_000e6;
+    uint256 internal constant STANDARD_COLLATERAL_AMOUNT = 10 ether;
+    uint256 internal constant STANDARD_BORROW_AMOUNT = 500e6;
+    uint256 internal constant INITIAL_STOCK_BALANCE = 100 ether;
+    uint256 internal constant BORROWER_USDC_BALANCE = 10_000e6;
+    uint256 internal constant SECOND_MARKET_PRICE = 100e8;
+    uint256 internal constant ORACLE_REPLACEMENT_PRICE = 300e8;
+    uint256 internal constant AUCTION_LIQUIDATOR_FUNDING = 2_000e6;
+    uint256 internal constant RECOVERY_LIQUIDATOR_FUNDING = 1_000e6;
+
     function setUp() public {
         stock = new MockStockToken();
         usdc = new MockUSDC();
-        feed = new MockPriceFeed(250e8);
+        feed = new MockPriceFeed(int256(INITIAL_PRICE));
         registry = new AssetDiscoveryRegistry(1, address(usdc));
-        market = new StonkLend(address(stock), address(usdc), address(feed), address(registry));
+        factory = new StonkLendFactory(address(new StonkLend()));
+        market = StonkLend(factory.deployMarket(address(stock), address(usdc), address(feed), address(registry)));
         _register(stock, address(feed), market);
 
-        usdc.mint(address(this), 100_000e6);
+        usdc.mint(address(this), MARKET_LIQUIDITY);
         usdc.approve(address(market), type(uint256).max);
-        market.fundMarket(100_000e6);
+        market.fundMarket(MARKET_LIQUIDITY);
 
-        stock.mint(borrower, 100 ether);
-        usdc.mint(borrower, 10_000e6);
+        stock.mint(borrower, INITIAL_STOCK_BALANCE);
+        usdc.mint(borrower, BORROWER_USDC_BALANCE);
         vm.startPrank(borrower);
         stock.approve(address(market), type(uint256).max);
         usdc.approve(address(market), type(uint256).max);
@@ -55,18 +71,32 @@ contract StonkLendTest is Test {
         registry.activateMarket(address(asset), address(market_));
     }
 
+    function _collateralValue(StonkLend market_, uint256 collateralAmount) internal view returns (uint256) {
+        uint256 valueScale = 10 ** (uint256(market_.assetDecimals()) + market_.oracleDecimals() - usdc.decimals());
+        return (collateralAmount * market_.price()) / valueScale;
+    }
+
+    function _maxBorrowable(StonkLend market_, uint256 collateralAmount) internal view returns (uint256) {
+        return (_collateralValue(market_, collateralAmount) * market_.maxLtvBps()) / 10_000;
+    }
+
     function testBorrowerLifecycleIsIsolatedToOneMarket() public {
+        uint256 depositAmount = STANDARD_COLLATERAL_AMOUNT;
+        uint256 borrowAmount = STANDARD_BORROW_AMOUNT;
+        uint256 expectedCollateralValue = _collateralValue(market, depositAmount);
+        uint256 expectedMaxBorrowable = _maxBorrowable(market, depositAmount);
+
         assertEq(address(market.eligibleAsset()), address(stock));
         assertEq(address(market.canonicalStablecoin()), address(usdc));
         assertEq(market.marketId(), keccak256(abi.encode(address(stock), address(usdc))));
         assertEq(market.collateralValue(borrower), 0);
 
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        assertEq(market.collateralValue(borrower), 2_500e6);
-        assertEq(market.maxBorrowable(borrower), 1_250e6);
-        market.borrow(500e6);
-        assertEq(market.debtWithInterest(borrower), 500e6);
+        market.deposit(depositAmount);
+        assertEq(market.collateralValue(borrower), expectedCollateralValue);
+        assertEq(market.maxBorrowable(borrower), expectedMaxBorrowable);
+        market.borrow(borrowAmount);
+        assertEq(market.debtWithInterest(borrower), borrowAmount);
         vm.stopPrank();
 
         assertEq(market.collateralValue(other), 0);
@@ -74,33 +104,37 @@ contract StonkLendTest is Test {
     }
 
     function testBorrowBoundaryAndUnsafeWithdrawalRevert() public {
+        uint256 maxBorrowable = _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT);
+        uint256 successfulWithdrawal = 2 ether;
         vm.startPrank(borrower);
-        market.deposit(10 ether);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
         vm.expectRevert(StonkLend.ExceedsMaxLTV.selector);
-        market.borrow(1_250e6 + 1);
-        market.borrow(1_250e6);
+        market.borrow(maxBorrowable + 1);
+        market.borrow(maxBorrowable);
         vm.expectRevert(StonkLend.WouldBreachLiquidationThreshold.selector);
         market.withdraw(3 ether);
-        market.withdraw(2 ether);
+        market.withdraw(successfulWithdrawal);
         vm.stopPrank();
-        assertEq(stock.balanceOf(borrower), 92 ether);
+        assertEq(stock.balanceOf(borrower), INITIAL_STOCK_BALANCE - STANDARD_COLLATERAL_AMOUNT + successfulWithdrawal);
     }
 
     function testPartialAndFullRepaymentAndInterest() public {
+        uint256 borrowAmount = 1_000e6;
+        uint256 interestPayment = 50e6;
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(1_000e6);
-        vm.warp(block.timestamp + 365 days);
-        assertEq(market.pendingInterest(borrower), 50e6);
-        market.repay(50e6);
-        assertEq(market.debtWithInterest(borrower), 1_000e6);
-        market.repay(1_000e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(borrowAmount);
+        vm.warp(block.timestamp + market.YEAR());
+        assertEq(market.pendingInterest(borrower), interestPayment);
+        market.repay(interestPayment);
+        assertEq(market.debtWithInterest(borrower), borrowAmount);
+        market.repay(borrowAmount);
         vm.stopPrank();
-        feed.setPrice(250e8);
+        feed.setPrice(int256(INITIAL_PRICE));
         vm.prank(borrower);
-        market.withdraw(10 ether);
+        market.withdraw(STANDARD_COLLATERAL_AMOUNT);
         assertEq(market.debtWithInterest(borrower), 0);
-        assertEq(stock.balanceOf(borrower), 100 ether);
+        assertEq(stock.balanceOf(borrower), INITIAL_STOCK_BALANCE);
     }
 
     function testWrongAssetAndUnapprovedAssetCannotEnterMarket() public {
@@ -137,8 +171,8 @@ contract StonkLendTest is Test {
 
     function testPausedCollateralBlocksRiskIncreasingActionsButAllowsRepayment() public {
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(500e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(STANDARD_BORROW_AMOUNT);
         vm.stopPrank();
 
         stock.pause();
@@ -149,15 +183,15 @@ contract StonkLendTest is Test {
         market.borrow(1e6);
         vm.expectRevert(StonkLend.CollateralTransfersPaused.selector);
         market.withdraw(1 ether);
-        market.repay(500e6);
+        market.repay(STANDARD_BORROW_AMOUNT);
         vm.stopPrank();
         assertEq(market.debtWithInterest(borrower), 0);
     }
 
     function testImpairedMarketBlocksNewExposureButPreservesRepayment() public {
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(500e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(STANDARD_BORROW_AMOUNT);
         vm.stopPrank();
 
         market.setMarketState(StonkLend.MarketState.Impaired);
@@ -166,7 +200,7 @@ contract StonkLendTest is Test {
         market.borrow(1e6);
         vm.expectRevert(StonkLend.MarketNotActive.selector);
         market.withdraw(1 ether);
-        market.repay(500e6);
+        market.repay(STANDARD_BORROW_AMOUNT);
         vm.stopPrank();
         assertEq(market.debtWithInterest(borrower), 0);
     }
@@ -227,9 +261,10 @@ contract StonkLendTest is Test {
 
     function testRiskControlsAreMarketScoped() public {
         MockStockToken secondStock = new MockStockToken();
-        MockPriceFeed secondFeed = new MockPriceFeed(100e8);
-        StonkLend secondMarket =
-            new StonkLend(address(secondStock), address(usdc), address(secondFeed), address(registry));
+        MockPriceFeed secondFeed = new MockPriceFeed(int256(SECOND_MARKET_PRICE));
+        StonkLend secondMarket = StonkLend(
+            factory.deployMarket(address(secondStock), address(usdc), address(secondFeed), address(registry))
+        );
         _register(secondStock, address(secondFeed), secondMarket);
 
         market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 4_000, address(0));
@@ -242,42 +277,46 @@ contract StonkLendTest is Test {
     }
 
     function testOracleReplacementIsTimelockedAndUpdatesMarketFeed() public {
-        MockPriceFeed replacement = new MockPriceFeed(300e8);
+        MockPriceFeed replacement = new MockPriceFeed(int256(ORACLE_REPLACEMENT_PRICE));
         market.scheduleRiskParameter(StonkLend.RiskParameter.Oracle, 0, address(replacement));
         vm.warp(block.timestamp + market.governanceDelay());
-        replacement.setPrice(300e8);
+        replacement.setPrice(int256(ORACLE_REPLACEMENT_PRICE));
         market.executeRiskParameter(StonkLend.RiskParameter.Oracle);
         assertEq(address(market.oracle()), address(replacement));
-        assertEq(market.price(), 300e8);
+        assertEq(market.price(), ORACLE_REPLACEMENT_PRICE);
     }
 
     function testLiquidityProviderClaimAndWithdrawal() public {
         address provider = makeAddr("provider");
-        usdc.mint(provider, 1_000e6);
+        uint256 suppliedAmount = 1_000e6;
+        uint256 withdrawalAmount = 400e6;
+        usdc.mint(provider, suppliedAmount);
         vm.startPrank(provider);
         usdc.approve(address(market), type(uint256).max);
-        market.supply(1_000e6);
+        market.supply(suppliedAmount);
         vm.stopPrank();
 
-        assertEq(market.balanceOf(provider), 1_000e6);
-        assertEq(market.liquidityClaim(provider), 1_000e6);
-        assertEq(market.availableWithdrawal(provider), 1_000e6);
+        assertEq(market.balanceOf(provider), suppliedAmount);
+        assertEq(market.liquidityClaim(provider), suppliedAmount);
+        assertEq(market.availableWithdrawal(provider), suppliedAmount);
 
         vm.prank(provider);
-        market.withdrawLiquidity(400e6);
-        assertEq(market.liquidityClaim(provider), 600e6);
-        assertEq(usdc.balanceOf(provider), 400e6);
+        market.withdrawLiquidity(withdrawalAmount);
+        assertEq(market.liquidityClaim(provider), suppliedAmount - withdrawalAmount);
+        assertEq(usdc.balanceOf(provider), withdrawalAmount);
     }
 
     function testUtilizationRateSnapshotChangesWithBorrowing() public {
-        market.withdrawLiquidity(99_000e6);
+        uint256 withdrawnLiquidity = MARKET_LIQUIDITY - 1_000e6;
+        uint256 borrowAmount = 1_000e6;
+        market.withdrawLiquidity(withdrawnLiquidity);
         assertEq(market.utilizationBps(), 0);
         assertEq(market.currentBorrowRateBps(), 500);
 
         vm.prank(borrower);
-        market.deposit(10 ether);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
         vm.prank(borrower);
-        market.borrow(1_000e6);
+        market.borrow(borrowAmount);
 
         assertGt(market.utilizationBps(), 0);
         assertGt(market.currentBorrowRateBps(), 500);
@@ -289,37 +328,41 @@ contract StonkLendTest is Test {
 
     function testBorrowerInterestAndProviderClaimReconcile() public {
         address provider = makeAddr("provider");
-        usdc.mint(provider, 20_000e6);
+        uint256 suppliedAmount = 10_000e6;
+        uint256 borrowAmount = 1_000e6;
+        usdc.mint(provider, 2 * suppliedAmount);
         vm.startPrank(provider);
         usdc.approve(address(market), type(uint256).max);
-        market.supply(10_000e6);
+        market.supply(suppliedAmount);
         vm.stopPrank();
 
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(1_000e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(borrowAmount);
         uint256 claimBefore = market.liquidityClaim(provider);
-        vm.warp(block.timestamp + 365 days);
+        vm.warp(block.timestamp + market.YEAR());
         uint256 debt = market.debtWithInterest(borrower);
         vm.stopPrank();
 
-        assertGt(debt, 1_000e6);
+        assertGt(debt, borrowAmount);
         assertGt(market.liquidityClaim(provider), claimBefore);
         assertEq(market.totalAssets(), market.cashLiquidity() + debt);
     }
 
     function testLiquidityWithdrawalCannotExceedAvailableCash() public {
-        market.withdrawLiquidity(100_000e6);
+        uint256 suppliedAmount = 1_000e6;
+        uint256 borrowAmount = 1_000e6;
+        market.withdrawLiquidity(MARKET_LIQUIDITY);
         address provider = makeAddr("provider");
-        usdc.mint(provider, 1_000e6);
+        usdc.mint(provider, suppliedAmount);
         vm.startPrank(provider);
         usdc.approve(address(market), type(uint256).max);
-        market.supply(1_000e6);
+        market.supply(suppliedAmount);
         vm.stopPrank();
 
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(1_000e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(borrowAmount);
         vm.stopPrank();
 
         assertEq(market.availableWithdrawal(provider), 0);
@@ -330,8 +373,8 @@ contract StonkLendTest is Test {
 
     function testStaleOracleImpairmentIsObservableAndRequiresRecovery() public {
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(500e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(STANDARD_BORROW_AMOUNT);
         vm.stopPrank();
         vm.warp(block.timestamp + market.maxPriceAge() + 1);
         market.refreshMarketState();
@@ -345,7 +388,7 @@ contract StonkLendTest is Test {
         vm.prank(borrower);
         market.repay(1);
 
-        feed.setPrice(250e8);
+        feed.setPrice(int256(INITIAL_PRICE));
         market.recoverMarket();
         assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Active));
         assertEq(uint8(market.impairmentReason()), uint8(StonkLend.ImpairmentReason.None));
@@ -367,10 +410,11 @@ contract StonkLendTest is Test {
     }
 
     function testInvalidOracleImpairmentCannotBeRecoveredUntilHealthy() public {
-        MutableTestFeed invalidatingFeed = new MutableTestFeed(250e8);
+        MutableTestFeed invalidatingFeed = new MutableTestFeed(int256(INITIAL_PRICE));
         MockStockToken secondStock = new MockStockToken();
-        StonkLend secondMarket =
-            new StonkLend(address(secondStock), address(usdc), address(invalidatingFeed), address(registry));
+        StonkLend secondMarket = StonkLend(
+            factory.deployMarket(address(secondStock), address(usdc), address(invalidatingFeed), address(registry))
+        );
         _register(secondStock, address(invalidatingFeed), secondMarket);
         invalidatingFeed.setInvalid(true);
 
@@ -387,56 +431,61 @@ contract StonkLendTest is Test {
 
     function testHealthyPositionCannotStartDutchAuction() public {
         vm.prank(borrower);
-        market.deposit(10 ether);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
         vm.prank(borrower);
-        market.borrow(500e6);
+        market.borrow(STANDARD_BORROW_AMOUNT);
 
         vm.expectRevert(StonkLend.PositionHealthy.selector);
         market.startAuction(borrower, 1 ether);
     }
 
     function testDutchAuctionProgressesAndSupportsPartialFill() public {
+        uint256 maxBorrowable = _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT);
+        uint256 auctionCollateral = STANDARD_COLLATERAL_AMOUNT;
+        uint256 partialFill = 1 ether;
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(1_250e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(maxBorrowable);
         vm.stopPrank();
-        feed.setPrice(175e8);
+        feed.setPrice(int256(AUCTION_PRICE));
 
         address liquidator = makeAddr("liquidator");
-        usdc.mint(liquidator, 2_000e6);
+        usdc.mint(liquidator, AUCTION_LIQUIDATOR_FUNDING);
         vm.startPrank(liquidator);
         usdc.approve(address(market), type(uint256).max);
-        uint256 auctionId = market.startAuction(borrower, 10 ether);
+        uint256 auctionId = market.startAuction(borrower, auctionCollateral);
         (,,,, uint256 startPrice,,,, uint256 currentPrice,) = market.getAuction(auctionId);
-        assertEq(startPrice, 175e8);
-        assertEq(currentPrice, 175e8);
+        assertEq(startPrice, AUCTION_PRICE);
+        assertEq(currentPrice, AUCTION_PRICE);
         vm.warp(block.timestamp + market.auctionDuration() / 2);
         assertLt(market.auctionPrice(auctionId), startPrice);
         vm.stopPrank();
-        feed.setPrice(175e8);
+        feed.setPrice(int256(AUCTION_PRICE));
         vm.startPrank(liquidator);
         uint256 collateralBefore = stock.balanceOf(liquidator);
         uint256 debtBefore = market.debtWithInterest(borrower);
-        market.buyAuction(auctionId, 1 ether);
+        market.buyAuction(auctionId, partialFill);
         vm.stopPrank();
 
         assertGt(stock.balanceOf(liquidator), collateralBefore);
         assertLt(market.debtWithInterest(borrower), debtBefore);
-        assertEq(market.getCollateralBalance(borrower), 9 ether);
+        assertEq(market.getCollateralBalance(borrower), auctionCollateral - partialFill);
     }
 
     function testDutchAuctionFullFillCannotExceedDebtAndEmitsSettlement() public {
+        uint256 maxBorrowable = _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT);
+        uint256 auctionCollateral = STANDARD_COLLATERAL_AMOUNT;
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(1_250e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(maxBorrowable);
         vm.stopPrank();
-        feed.setPrice(175e8);
+        feed.setPrice(int256(AUCTION_PRICE));
 
         address liquidator = makeAddr("liquidator");
-        usdc.mint(liquidator, 2_000e6);
+        usdc.mint(liquidator, AUCTION_LIQUIDATOR_FUNDING);
         vm.startPrank(liquidator);
         usdc.approve(address(market), type(uint256).max);
-        uint256 auctionId = market.startAuction(borrower, 10 ether);
+        uint256 auctionId = market.startAuction(borrower, auctionCollateral);
         uint256 priceNow = market.auctionPrice(auctionId);
         uint256 debt = market.debtWithInterest(borrower);
         uint256 collateralToBuy = (debt * 100 * 1e18) / priceNow;
@@ -451,40 +500,44 @@ contract StonkLendTest is Test {
     }
 
     function testAuctionRejectsOverpaymentWithoutMovingCollateral() public {
+        uint256 maxBorrowable = _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT);
+        uint256 auctionCollateral = STANDARD_COLLATERAL_AMOUNT;
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(1_250e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(maxBorrowable);
         vm.stopPrank();
-        feed.setPrice(175e8);
+        feed.setPrice(int256(AUCTION_PRICE));
 
         address liquidator = makeAddr("liquidator");
-        usdc.mint(liquidator, 2_000e6);
+        usdc.mint(liquidator, AUCTION_LIQUIDATOR_FUNDING);
         vm.startPrank(liquidator);
         usdc.approve(address(market), type(uint256).max);
-        uint256 auctionId = market.startAuction(borrower, 10 ether);
+        uint256 auctionId = market.startAuction(borrower, auctionCollateral);
         uint256 collateralBefore = market.getCollateralBalance(borrower);
         vm.expectRevert(StonkLend.AuctionBoundsExceeded.selector);
-        market.buyAuction(auctionId, 10 ether);
+        market.buyAuction(auctionId, auctionCollateral);
         vm.stopPrank();
 
         assertEq(market.getCollateralBalance(borrower), collateralBefore);
     }
 
     function testExpiredAuctionCannotSettle() public {
+        uint256 maxBorrowable = _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT);
+        uint256 auctionCollateral = 1 ether;
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(1_250e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(maxBorrowable);
         vm.stopPrank();
-        feed.setPrice(175e8);
+        feed.setPrice(int256(AUCTION_PRICE));
 
         address liquidator = makeAddr("liquidator");
-        usdc.mint(liquidator, 2_000e6);
+        usdc.mint(liquidator, AUCTION_LIQUIDATOR_FUNDING);
         vm.startPrank(liquidator);
         usdc.approve(address(market), type(uint256).max);
-        uint256 auctionId = market.startAuction(borrower, 1 ether);
+        uint256 auctionId = market.startAuction(borrower, auctionCollateral);
         vm.warp(block.timestamp + market.auctionDuration());
         vm.expectRevert(StonkLend.AuctionHasExpired.selector);
-        market.buyAuction(auctionId, 1 ether);
+        market.buyAuction(auctionId, auctionCollateral);
         vm.stopPrank();
 
         market.expireAuction(auctionId);
@@ -493,7 +546,7 @@ contract StonkLendTest is Test {
         assertEq(market.getCollateralBalance(borrower), 0);
         usdc.mint(address(this), market.badDebt());
         market.recoverBadDebt(market.badDebt());
-        feed.setPrice(175e8);
+        feed.setPrice(int256(AUCTION_PRICE));
         market.recoverMarket();
         vm.expectRevert(StonkLend.ZeroAmount.selector);
         vm.prank(borrower);
@@ -501,17 +554,19 @@ contract StonkLendTest is Test {
     }
 
     function testImpairedMarketBlocksAuctionSettlementAtomically() public {
+        uint256 maxBorrowable = _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT);
+        uint256 auctionCollateral = 1 ether;
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(1_250e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(maxBorrowable);
         vm.stopPrank();
-        feed.setPrice(175e8);
+        feed.setPrice(int256(AUCTION_PRICE));
 
         address liquidator = makeAddr("liquidator");
-        usdc.mint(liquidator, 2_000e6);
+        usdc.mint(liquidator, AUCTION_LIQUIDATOR_FUNDING);
         vm.startPrank(liquidator);
         usdc.approve(address(market), type(uint256).max);
-        uint256 auctionId = market.startAuction(borrower, 1 ether);
+        uint256 auctionId = market.startAuction(borrower, auctionCollateral);
         vm.stopPrank();
 
         stock.pause();
@@ -519,65 +574,71 @@ contract StonkLendTest is Test {
         uint256 debtBefore = market.debtWithInterest(borrower);
         vm.prank(liquidator);
         vm.expectRevert(StonkLend.AuctionSettlementBlocked.selector);
-        market.buyAuction(auctionId, 1 ether);
+        market.buyAuction(auctionId, auctionCollateral);
         assertEq(market.getCollateralBalance(borrower), collateralBefore);
         assertEq(market.debtWithInterest(borrower), debtBefore);
     }
 
     function testAuctionShortfallRecordsMarketLocalBadDebtAndEntersRecovery() public {
         address provider = makeAddr("provider");
-        usdc.mint(provider, 10_000e6);
+        uint256 providerSupply = 10_000e6;
+        uint256 maxBorrowable = _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT);
+        uint256 auctionCollateral = STANDARD_COLLATERAL_AMOUNT;
+        usdc.mint(provider, providerSupply);
         vm.startPrank(provider);
         usdc.approve(address(market), type(uint256).max);
-        market.supply(10_000e6);
+        market.supply(providerSupply);
         vm.stopPrank();
-        market.withdrawLiquidity(100_000e6);
+        market.withdrawLiquidity(MARKET_LIQUIDITY);
 
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(1_250e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(maxBorrowable);
         vm.stopPrank();
-        feed.setPrice(1e8);
+        feed.setPrice(int256(RECOVERY_PRICE));
+        uint256 expectedBadDebt = maxBorrowable - _collateralValue(market, auctionCollateral);
 
         address liquidator = makeAddr("liquidator");
-        usdc.mint(liquidator, 1_000e6);
+        usdc.mint(liquidator, RECOVERY_LIQUIDATOR_FUNDING);
         vm.startPrank(liquidator);
         usdc.approve(address(market), type(uint256).max);
-        uint256 auctionId = market.startAuction(borrower, 10 ether);
-        market.buyAuction(auctionId, 10 ether);
+        uint256 auctionId = market.startAuction(borrower, auctionCollateral);
+        market.buyAuction(auctionId, auctionCollateral);
         vm.stopPrank();
 
         assertEq(market.debtWithInterest(borrower), 0);
-        assertEq(market.badDebt(), 1_240e6);
-        assertEq(market.totalBadDebtRecorded(), 1_240e6);
-        assertEq(market.liquidityClaim(provider), 8_760e6);
+        assertEq(market.badDebt(), expectedBadDebt);
+        assertEq(market.totalBadDebtRecorded(), expectedBadDebt);
+        assertEq(market.liquidityClaim(provider), providerSupply - expectedBadDebt);
         assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Recovery));
         (uint256 outstanding,, StonkLend.MarketState state) = market.badDebtRecoveryStatus();
-        assertEq(outstanding, 1_240e6);
+        assertEq(outstanding, expectedBadDebt);
         assertEq(uint8(state), uint8(StonkLend.MarketState.Recovery));
     }
 
     function testAuctionExpiryRecordsShortfallWithoutSocializingOtherMarket() public {
         MockStockToken secondStock = new MockStockToken();
-        MockPriceFeed secondFeed = new MockPriceFeed(250e8);
-        StonkLend secondMarket =
-            new StonkLend(address(secondStock), address(usdc), address(secondFeed), address(registry));
+        MockPriceFeed secondFeed = new MockPriceFeed(int256(INITIAL_PRICE));
+        StonkLend secondMarket = StonkLend(
+            factory.deployMarket(address(secondStock), address(usdc), address(secondFeed), address(registry))
+        );
         _register(secondStock, address(secondFeed), secondMarket);
         address provider = makeAddr("provider");
-        usdc.mint(provider, 20_000e6);
+        uint256 providerSupplyPerMarket = 10_000e6;
+        usdc.mint(provider, 2 * providerSupplyPerMarket);
         vm.startPrank(provider);
         usdc.approve(address(market), type(uint256).max);
-        market.supply(10_000e6);
+        market.supply(providerSupplyPerMarket);
         usdc.approve(address(secondMarket), type(uint256).max);
-        secondMarket.supply(10_000e6);
+        secondMarket.supply(providerSupplyPerMarket);
         vm.stopPrank();
-        market.withdrawLiquidity(100_000e6);
+        market.withdrawLiquidity(MARKET_LIQUIDITY);
 
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(1_250e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(_maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT));
         vm.stopPrank();
-        feed.setPrice(175e8);
+        feed.setPrice(int256(AUCTION_PRICE));
         address liquidator = makeAddr("liquidator");
         vm.prank(liquidator);
         uint256 auctionId = market.startAuction(borrower, 1 ether);
@@ -586,23 +647,25 @@ contract StonkLendTest is Test {
 
         assertGt(market.badDebt(), 0);
         assertEq(secondMarket.badDebt(), 0);
-        assertEq(secondMarket.liquidityClaim(provider), 10_000e6);
+        assertEq(secondMarket.liquidityClaim(provider), providerSupplyPerMarket);
         assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Recovery));
     }
 
     function testBoundedRecoveryRestoresProviderClaimAndActiveState() public {
+        uint256 maxBorrowable = _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT);
+        uint256 auctionCollateral = STANDARD_COLLATERAL_AMOUNT;
         vm.startPrank(borrower);
-        market.deposit(10 ether);
-        market.borrow(1_250e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(maxBorrowable);
         vm.stopPrank();
-        feed.setPrice(1e8);
+        feed.setPrice(int256(RECOVERY_PRICE));
 
         address liquidator = makeAddr("liquidator");
-        usdc.mint(liquidator, 1_000e6);
+        usdc.mint(liquidator, RECOVERY_LIQUIDATOR_FUNDING);
         vm.startPrank(liquidator);
         usdc.approve(address(market), type(uint256).max);
-        uint256 auctionId = market.startAuction(borrower, 10 ether);
-        market.buyAuction(auctionId, 10 ether);
+        uint256 auctionId = market.startAuction(borrower, auctionCollateral);
+        market.buyAuction(auctionId, auctionCollateral);
         vm.stopPrank();
 
         uint256 outstanding = market.badDebt();
@@ -618,36 +681,39 @@ contract StonkLendTest is Test {
 
         assertEq(market.badDebt(), 0);
         assertEq(market.totalBadDebtRecovered(), outstanding);
-        assertEq(market.liquidityClaim(address(this)), 100_000e6);
+        assertEq(market.liquidityClaim(address(this)), MARKET_LIQUIDITY);
         assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Active));
     }
 
     function testTwoMarketsRemainIndependentAcrossRiskAndRecoveryState() public {
         MockStockToken secondStock = new MockStockToken();
-        MockPriceFeed secondFeed = new MockPriceFeed(100e8);
-        StonkLend secondMarket =
-            new StonkLend(address(secondStock), address(usdc), address(secondFeed), address(registry));
+        MockPriceFeed secondFeed = new MockPriceFeed(int256(SECOND_MARKET_PRICE));
+        StonkLend secondMarket = StonkLend(
+            factory.deployMarket(address(secondStock), address(usdc), address(secondFeed), address(registry))
+        );
         _register(secondStock, address(secondFeed), secondMarket);
         address provider = makeAddr("multi-market-provider");
         address liquidator = makeAddr("multi-market-liquidator");
-        usdc.mint(provider, 20_000e6);
-        usdc.mint(liquidator, 1_000e6);
-        secondStock.mint(borrower, 100 ether);
+        uint256 providerSupplyPerMarket = 10_000e6;
+        uint256 liquidatorFunding = 1_000e6;
+        usdc.mint(provider, 2 * providerSupplyPerMarket);
+        usdc.mint(liquidator, liquidatorFunding);
+        secondStock.mint(borrower, INITIAL_STOCK_BALANCE);
 
         vm.startPrank(provider);
         usdc.approve(address(market), type(uint256).max);
         usdc.approve(address(secondMarket), type(uint256).max);
-        market.supply(10_000e6);
-        secondMarket.supply(10_000e6);
+        market.supply(providerSupplyPerMarket);
+        secondMarket.supply(providerSupplyPerMarket);
         vm.stopPrank();
-        market.withdrawLiquidity(100_000e6);
+        market.withdrawLiquidity(MARKET_LIQUIDITY);
 
         vm.startPrank(borrower);
         secondStock.approve(address(secondMarket), type(uint256).max);
-        market.deposit(10 ether);
-        market.borrow(1_250e6);
-        secondMarket.deposit(10 ether);
-        secondMarket.borrow(500e6);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(_maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT));
+        secondMarket.deposit(STANDARD_COLLATERAL_AMOUNT);
+        secondMarket.borrow(STANDARD_BORROW_AMOUNT);
         vm.stopPrank();
 
         uint256 secondDebtBefore = secondMarket.debtWithInterest(borrower);
@@ -663,17 +729,17 @@ contract StonkLendTest is Test {
         market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 4_000, address(0));
         vm.warp(block.timestamp + market.governanceDelay());
         market.executeRiskParameter(StonkLend.RiskParameter.MaxLtvBps);
-        secondFeed.setPrice(100e8);
+        secondFeed.setPrice(int256(SECOND_MARKET_PRICE));
         assertEq(market.maxLtvBps(), 4_000);
         assertEq(secondMarket.maxLtvBps(), 5_000);
 
-        feed.setPrice(250e8);
+        feed.setPrice(int256(INITIAL_PRICE));
         market.setMarketState(StonkLend.MarketState.Active);
-        feed.setPrice(1e8);
+        feed.setPrice(int256(RECOVERY_PRICE));
         vm.startPrank(liquidator);
         usdc.approve(address(market), type(uint256).max);
-        uint256 auctionId = market.startAuction(borrower, 10 ether);
-        market.buyAuction(auctionId, 10 ether);
+        uint256 auctionId = market.startAuction(borrower, STANDARD_COLLATERAL_AMOUNT);
+        market.buyAuction(auctionId, STANDARD_COLLATERAL_AMOUNT);
         vm.stopPrank();
 
         assertGt(market.badDebt(), 0);

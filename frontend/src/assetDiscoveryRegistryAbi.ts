@@ -1,4 +1,4 @@
-// Generated from out/*.sol/*.json (solc 0.8.20).
+// Generated from out/*.sol/*.json (solc 0.8.30).
 
 export const assetDiscoveryRegistryAbi = [
   {
@@ -586,7 +586,13 @@ export const assetDiscoveryRegistryAbi = [
   {
     "type": "error",
     "name": "TimelockNotExpired",
-    "inputs": []
+    "inputs": [
+      {
+        "name": "eta",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

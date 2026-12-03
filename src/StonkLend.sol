@@ -7,6 +7,8 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
 
 interface IPausable {
     function paused() external view returns (bool);
@@ -28,7 +30,7 @@ interface IAssetDiscoveryRegistry {
 /// @title StonkLend
 /// @notice One isolated market for one governance-approved eligible asset and
 /// the canonical stablecoin. This Base Sepolia prototype is not audited.
-contract StonkLend is Ownable, ReentrancyGuard {
+contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     using SafeERC20 for IERC20;
 
     uint256 public constant HEALTH_FACTOR_SCALE = 1e18;
@@ -39,11 +41,11 @@ contract StonkLend is Ownable, ReentrancyGuard {
     uint256 public constant MAX_RATE_BPS = 6_500;
     uint256 public constant RATE_SLOPE_BPS = 1_500;
 
-    IERC20 public immutable eligibleAsset;
-    IERC20 public immutable canonicalStablecoin;
+    IERC20 public eligibleAsset;
+    IERC20 public canonicalStablecoin;
     AggregatorV3Interface public oracle;
-    bytes32 public immutable marketId;
-    uint8 public immutable assetDecimals;
+    bytes32 public marketId;
+    uint8 public assetDecimals;
     uint8 public oracleDecimals;
     uint256 public maxPriceAge;
 
@@ -52,9 +54,9 @@ contract StonkLend is Ownable, ReentrancyGuard {
     uint256 public annualInterestBps;
     uint256 public auctionDuration;
     uint256 public maxAuctionDiscountBps;
-    address public immutable riskGovernance;
-    uint256 public immutable governanceDelay;
-    address public immutable assetDiscoveryRegistry;
+    address public riskGovernance;
+    uint256 public governanceDelay;
+    address public assetDiscoveryRegistry;
 
     enum MarketState {
         Active,
@@ -204,7 +206,14 @@ contract StonkLend is Ownable, ReentrancyGuard {
     error NoBadDebtToRecover();
     error OnlyAssetDiscoveryRegistry();
 
-    constructor(address asset, address stablecoin, address feed, address registry) Ownable(msg.sender) {
+    constructor() Ownable(address(this)) {
+        _disableInitializers();
+    }
+
+    function initialize(address asset, address stablecoin, address feed, address registry, address initialOwner)
+        external
+        initializer
+    {
         if (
             asset == address(0) || stablecoin == address(0) || feed == address(0) || registry == address(0)
                 || asset == stablecoin
@@ -230,6 +239,7 @@ contract StonkLend is Ownable, ReentrancyGuard {
         riskGovernance = IAssetDiscoveryRegistry(registry).riskGovernance();
         governanceDelay = DEFAULT_GOVERNANCE_DELAY;
         assetDiscoveryRegistry = registry;
+        _transferOwnership(initialOwner);
         eligibleAssetApproved = false;
         marketState = MarketState.Active;
         impairmentReason = ImpairmentReason.None;
@@ -818,6 +828,8 @@ contract StonkLend is Ownable, ReentrancyGuard {
         if (msg.sender != riskGovernance) revert NotRiskGovernance();
         _;
     }
+
+    function _authorizeUpgrade(address) internal override onlyRiskGovernance {}
 
     function _accrue(address borrower) internal {
         Position storage position = positions[borrower];

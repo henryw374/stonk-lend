@@ -8,42 +8,33 @@ import {
   type Address,
 } from "viem";
 import { baseSepolia } from "viem/chains";
-import { mockPriceFeedAbi, mockStockAbi, mockUsdcAbi, stonkLendAbi } from "./abi";
+import { mockUsdcAbi, stonkLendAbi } from "./abi";
 import { assetDiscoveryRegistryAbi } from "./assetDiscoveryRegistryAbi";
 
 const rpcUrl = import.meta.env.VITE_BASE_SEPOLIA_RPC_URL as string | undefined;
-const legacyLendAddress = import.meta.env.VITE_STONK_LEND_ADDRESS as Address | undefined;
-const legacyStockAddress = import.meta.env.VITE_STOCK_ADDRESS as Address | undefined;
-const legacyUsdcAddress = import.meta.env.VITE_USDC_ADDRESS as Address | undefined;
-const legacyFeedAddress = import.meta.env.VITE_FEED_ADDRESS as Address | undefined;
 const registryAddress = import.meta.env.VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS as Address | undefined;
 
-type MarketConfig = { lend: Address; asset: Address; stablecoin: Address; feed: Address };
+type MarketConfig = { lend: Address; asset: Address; stablecoin: Address };
 let marketConfigs: MarketConfig[] = [];
 let selectedMarketIndex = 0;
 let lendAddress: Address | undefined;
 let stockAddress: Address | undefined;
 let usdcAddress: Address | undefined;
-let feedAddress: Address | undefined;
 let assetDecimals = 18;
 let stablecoinDecimals = 6;
 
 const status = document.getElementById("status")!;
 const txEl = document.getElementById("tx")!;
-const stressEl = document.getElementById("stress")!;
 const connectBtn = document.getElementById("connect") as HTMLButtonElement;
+const chooseWalletBtn = document.getElementById("choose-wallet") as HTMLButtonElement;
 const disconnectBtn = document.getElementById("disconnect") as HTMLButtonElement;
-const faucetSection = document.getElementById("faucet")!;
-const faucetStatus = document.getElementById("faucet-status")!;
-const faucetStockBalance = document.getElementById("faucet-stock-balance")!;
-const faucetUsdcBalance = document.getElementById("faucet-usdc-balance")!;
-const faucetStockAmount = document.getElementById("faucet-stock-amount") as HTMLInputElement;
-const faucetUsdcAmount = document.getElementById("faucet-usdc-amount") as HTMLInputElement;
-const faucetStockBtn = document.getElementById("faucet-stock") as HTMLButtonElement;
-const faucetUsdcBtn = document.getElementById("faucet-usdc") as HTMLButtonElement;
+const switchNetworkBtn = document.getElementById("switch-network") as HTMLButtonElement;
+const registryStatus = document.getElementById("registry-status")!;
+const walletStatus = document.getElementById("wallet-status")!;
 
 const MAX_UINT = (1n << 256n) - 1n;
 let account: Address | undefined;
+let selectedRole = localStorage.getItem("selectedRole") === "liquidity" ? "liquidity" : "borrower";
 
 const set = (id: string, value: string) => {
   document.getElementById(id)!.textContent = value;
@@ -79,10 +70,11 @@ function assetStatusText(status: bigint, impaired: boolean): string {
 }
 
 async function load() {
-  if (!import.meta.env.DEV) faucetSection.remove();
-  if (!rpcUrl || (!legacyLendAddress && !registryAddress)) {
+  registryStatus.textContent = registryAddress ? "Connecting…" : "Not configured";
+  walletStatus.textContent = account ? `${account.slice(0, 6)}…${account.slice(-4)}` : "Not connected";
+  if (!rpcUrl || !registryAddress) {
     status.textContent =
-      "Set VITE_BASE_SEPOLIA_RPC_URL and either the registry address or a market address in frontend/.env, then restart `npm run dev`.";
+      "Set VITE_BASE_SEPOLIA_RPC_URL and VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS in frontend/.env, then restart `npm run dev`.";
     return;
   }
   const client = createPublicClient({ chain: baseSepolia, transport: http(rpcUrl) });
@@ -90,16 +82,20 @@ async function load() {
     client.readContract({ address, abi: abi as never, functionName: functionName as never, args: args as never }) as Promise<T>;
 
   if (marketConfigs.length === 0 && registryAddress) {
-    const [assets, markets] = await read<[Address[], Address[]]>(registryAddress, assetDiscoveryRegistryAbi, "getActiveMarkets");
-    marketConfigs = await Promise.all(markets.map(async (market, index) => ({
-      lend: market,
-      asset: assets[index],
-      stablecoin: await read<Address>(market, stonkLendAbi, "canonicalStablecoin"),
-      feed: await read<Address>(market, stonkLendAbi, "oracle"),
-    })));
-  }
-  if (marketConfigs.length === 0 && legacyLendAddress && legacyStockAddress && legacyUsdcAddress && legacyFeedAddress) {
-    marketConfigs = [{ lend: legacyLendAddress, asset: legacyStockAddress, stablecoin: legacyUsdcAddress, feed: legacyFeedAddress }];
+    try {
+      const [assets, markets] = await read<[Address[], Address[]]>(registryAddress, assetDiscoveryRegistryAbi, "getActiveMarkets");
+      marketConfigs = await Promise.all(markets.map(async (market, index) => ({
+        lend: market,
+        asset: assets[index],
+        stablecoin: await read<Address>(market, stonkLendAbi, "canonicalStablecoin"),
+      })));
+      registryStatus.textContent = "Connected";
+      registryStatus.className = "status-value status-good";
+    } catch (err) {
+      registryStatus.textContent = "Unavailable";
+      registryStatus.className = "status-value status-bad";
+      throw new Error(`Asset Discovery unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
   const savedMarket = localStorage.getItem("selectedMarket");
   const savedIndex = savedMarket
@@ -111,7 +107,7 @@ async function load() {
     return;
   }
   selectedMarketIndex = marketConfigs.indexOf(selected);
-  ({ lend: lendAddress, asset: stockAddress, stablecoin: usdcAddress, feed: feedAddress } = selected);
+  ({ lend: lendAddress, asset: stockAddress, stablecoin: usdcAddress } = selected);
   [assetDecimals, stablecoinDecimals] = await Promise.all([
     read<number>(stockAddress, mockUsdcAbi, "decimals"),
     read<number>(usdcAddress, mockUsdcAbi, "decimals"),
@@ -126,10 +122,8 @@ async function load() {
   }));
   marketSelect.hidden = marketConfigs.length < 2;
 
-  faucetSection.hidden = false;
-  const [marketStatus, paused, governance, delay, pendingLtv, maxLtv, threshold, annualRate, governanceReason, badDebt, recoveryStatus] = await Promise.all([
+  const [marketStatus, governance, delay, pendingLtv, maxLtv, threshold, annualRate, governanceReason, badDebt, recoveryStatus] = await Promise.all([
     read<[bigint, bigint, boolean, boolean]>(lendAddress, stonkLendAbi, "getMarketStatus"),
-    read<boolean>(stockAddress, mockStockAbi, "paused"),
     read<Address>(lendAddress, stonkLendAbi, "riskGovernance"),
     read<bigint>(lendAddress, stonkLendAbi, "governanceDelay"),
     read<[bigint, Address, bigint, boolean]>(lendAddress, stonkLendAbi, "pendingRiskChanges", [0]),
@@ -154,11 +148,6 @@ async function load() {
     set("a-discovery", discoveryId === `0x${"0".repeat(64)}` ? "Not discovered" : discoveryId);
     set("a-oracle", approvedOracle === `0x${"0".repeat(40)}` ? "Not approved" : approvedOracle);
     set("a-market", registeredMarket === `0x${"0".repeat(40)}` ? "Not activated" : registeredMarket);
-  } else {
-    set("a-discovery", "Registry not configured");
-    set("a-status", impaired ? "Impaired" : "Active (legacy deployment)");
-    set("a-oracle", feedAddress ?? "—");
-    set("a-market", lendAddress);
   }
   marketStateEl.classList.toggle("warn", impaired);
   set("m-state", governanceState(state));
@@ -190,7 +179,6 @@ async function load() {
   const withdrawTokenInput = document.getElementById("in-withdraw-token") as HTMLInputElement;
   depositTokenInput.value = stockAddress;
   withdrawTokenInput.value = stockAddress;
-  document.getElementById("paused")!.hidden = !paused;
   set("g-authority", governance);
   set("g-state", governanceState(state));
   set(
@@ -208,27 +196,40 @@ async function load() {
   set("m-interest", `${Number(annualRate) / 100}% APR (simple)`);
   if (!account) {
     connectBtn.hidden = false;
+    chooseWalletBtn.hidden = true;
     disconnectBtn.hidden = true;
+    switchNetworkBtn.hidden = true;
     document.getElementById("position")!.hidden = true;
     document.getElementById("liquidity")!.hidden = true;
-    faucetStockBalance.textContent = "Connect wallet";
-    faucetUsdcBalance.textContent = "Connect wallet";
     status.textContent = `Connected to ${lendAddress} on Base Sepolia. Connect a wallet to see your position.`;
+    applyRoleView();
     return;
   }
 
+  const chainId = typeof window.ethereum?.request === "function"
+    ? await window.ethereum.request({ method: "eth_chainId" }) as string
+    : "0x14a34";
+  if (chainId !== "0x14a34") {
+    walletStatus.textContent = `Wrong network · ${chainId}`;
+    walletStatus.className = "status-value status-bad";
+    switchNetworkBtn.hidden = false;
+  } else {
+    walletStatus.textContent = `${account.slice(0, 6)}…${account.slice(-4)} · Base Sepolia`;
+    walletStatus.className = "status-value status-good";
+    switchNetworkBtn.hidden = true;
+  }
+
   connectBtn.hidden = true;
+  chooseWalletBtn.hidden = false;
   disconnectBtn.hidden = false;
   const [stockBalance, usdcBalance] = await Promise.all([
-    read<bigint>(stockAddress, mockStockAbi, "balanceOf", [account]),
+    read<bigint>(stockAddress, mockUsdcAbi, "balanceOf", [account]),
     read<bigint>(usdcAddress, mockUsdcAbi, "balanceOf", [account]),
   ]);
   const [claim, available] = await Promise.all([
     read<bigint>(lendAddress, stonkLendAbi, "liquidityClaim", [account]),
     read<bigint>(lendAddress, stonkLendAbi, "availableWithdrawal", [account]),
   ]);
-  faucetStockBalance.textContent = `${formatUnits(stockBalance, assetDecimals)} selected asset`;
-  faucetUsdcBalance.textContent = `${formatUnits(usdcBalance, stablecoinDecimals)} canonical stablecoin`;
   const [stockCollateral, value, principal, interest, debt, hf, maxBorrow] = await read<[bigint, bigint, bigint, bigint, bigint, bigint, bigint]>(
     lendAddress, stonkLendAbi, "getMarketPosition", [account],
   );
@@ -283,6 +284,19 @@ async function load() {
           : "Health factor 1.00 = liquidatable. Below 1.00 anyone may liquidate you.";
   }
   status.textContent = `Connected to ${lendAddress} on Base Sepolia as ${account}.`;
+  applyRoleView();
+}
+
+function applyRoleView() {
+  document.querySelectorAll<HTMLElement>("[data-view]").forEach((element) => {
+    const view = element.dataset.view;
+    element.hidden = view !== "common" && view !== selectedRole;
+  });
+  document.querySelectorAll<HTMLButtonElement>(".role-button").forEach((button) => {
+    const active = button.dataset.role === selectedRole;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
 }
 
 async function ensureAllowance(token: Address, amount: bigint) {
@@ -328,26 +342,6 @@ async function tokenAmount(id: string, token: Address): Promise<bigint> {
     functionName: "decimals",
   })) as number;
   return parseUnits(raw, decimals);
-}
-
-async function mintFromFaucet(token: Address, abi: readonly unknown[], input: HTMLInputElement, label: string, decimals: number) {
-  if (!account) throw new Error("Connect a wallet first.");
-  const raw = input.value;
-  if (!raw || Number(raw) <= 0) throw new Error(`Enter a ${label} amount greater than zero.`);
-  const value = parseUnits(raw, decimals);
-  const wallet = createWalletClient({ chain: baseSepolia, transport: custom(window.ethereum) });
-  const publicClient = createPublicClient({ chain: baseSepolia, transport: http(rpcUrl!) });
-  faucetStatus.textContent = `Minting ${raw} ${label}…`;
-  const hash = await wallet.writeContract({
-    address: token,
-    abi: abi as never,
-    functionName: "mint",
-    args: [account, value],
-    account,
-  });
-  await publicClient.waitForTransactionReceipt({ hash });
-  faucetStatus.textContent = `Minted ${raw} ${label}.`;
-  await load();
 }
 
 function bind(id: string, fn: () => Promise<void>) {
@@ -440,51 +434,6 @@ bind("btn-expire-auction", async () => {
   if (auctionId === 0n) throw new Error("No active auction for that borrower.");
   await writeLend("expireAuction", [auctionId]);
 });
-// Stress scenario: move the mock feed and pause the mock token.
-// Only the mock owner's wallet can call these — anyone else gets a revert.
-bind("btn-gap", async () => {
-  if (!account || !feedAddress || !rpcUrl) throw new Error("Connect a wallet first.");
-  const client = createPublicClient({ chain: baseSepolia, transport: http(rpcUrl) });
-  const price = (await client.readContract({
-    address: feedAddress, abi: mockPriceFeedAbi, functionName: "price",
-  })) as bigint;
-  const gap = (price * 70n) / 100n;
-  const wallet = createWalletClient({ chain: baseSepolia, transport: custom(window.ethereum) });
-  stressEl.textContent = "Simulating overnight gap −30%…";
-  const hash = await wallet.writeContract({
-    address: feedAddress, abi: mockPriceFeedAbi, functionName: "setPrice", args: [gap], account,
-  });
-  stressEl.textContent = `Price dropped to $${formatUnits(gap, 8)} — tx ${hash}. Positions borrowed at max LTV are now liquidatable.`;
-  await load();
-});
-bind("btn-restore", async () => {
-  if (!account || !feedAddress) throw new Error("Connect a wallet first.");
-  const wallet = createWalletClient({ chain: baseSepolia, transport: custom(window.ethereum) });
-  const hash = await wallet.writeContract({
-    address: feedAddress, abi: mockPriceFeedAbi, functionName: "setPrice", args: [250n * 10n ** 8n], account,
-  });
-  stressEl.textContent = `Price restored to $250 — tx ${hash}.`;
-  await load();
-});
-bind("btn-pause", async () => {
-  if (!account || !stockAddress) throw new Error("Connect a wallet first.");
-  const wallet = createWalletClient({ chain: baseSepolia, transport: custom(window.ethereum) });
-  const hash = await wallet.writeContract({
-    address: stockAddress, abi: mockStockAbi, functionName: "pause", account,
-  });
-  stressEl.textContent = `Transfers paused — tx ${hash}. Deposit, borrow, withdraw and liquidation are now blocked.`;
-  await load();
-});
-bind("btn-unpause", async () => {
-  if (!account || !stockAddress) throw new Error("Connect a wallet first.");
-  const wallet = createWalletClient({ chain: baseSepolia, transport: custom(window.ethereum) });
-  const hash = await wallet.writeContract({
-    address: stockAddress, abi: mockStockAbi, functionName: "unpause", account,
-  });
-  stressEl.textContent = `Transfers live again — tx ${hash}.`;
-  await load();
-});
-
 connectBtn.addEventListener("click", async () => {
   if (typeof window.ethereum === "undefined") {
     txEl.textContent = "No wallet found — install MetaMask (or another injected wallet).";
@@ -493,6 +442,7 @@ connectBtn.addEventListener("click", async () => {
   try {
     const wallet = createWalletClient({ chain: baseSepolia, transport: custom(window.ethereum) });
     [account] = await wallet.requestAddresses();
+    walletStatus.textContent = `${account.slice(0, 6)}…${account.slice(-4)}`;
     txEl.textContent = `Connected as ${account}.`;
     await load();
   } catch (err) {
@@ -500,10 +450,52 @@ connectBtn.addEventListener("click", async () => {
   }
 });
 
+chooseWalletBtn.addEventListener("click", async () => {
+  if (typeof window.ethereum === "undefined") {
+    txEl.textContent = "No wallet found — install MetaMask (or another injected wallet).";
+    return;
+  }
+  try {
+    const wallet = createWalletClient({ chain: baseSepolia, transport: custom(window.ethereum) });
+    account = undefined;
+    walletStatus.textContent = "Choosing wallet…";
+    [account] = await wallet.requestAddresses();
+    txEl.textContent = `Switched to ${account}. Refreshing account data…`;
+    await load();
+  } catch (err) {
+    walletStatus.textContent = "Not connected";
+    txEl.textContent = `Wallet error: ${err instanceof Error ? err.message : String(err)}`;
+  }
+});
+
+switchNetworkBtn.addEventListener("click", async () => {
+  if (typeof window.ethereum === "undefined") return;
+  try {
+    await window.ethereum.request({
+      method: "wallet_switchEthereumChain",
+      params: [{ chainId: "0x14a34" }],
+    });
+    await load();
+  } catch (err) {
+    txEl.textContent = `Network switch error: ${err instanceof Error ? err.message : String(err)}`;
+  }
+});
+
 disconnectBtn.addEventListener("click", async () => {
   account = undefined;
+  walletStatus.textContent = "Not connected";
+  walletStatus.className = "status-value";
+  switchNetworkBtn.hidden = true;
   txEl.textContent = "Wallet disconnected from this app.";
   await load();
+});
+
+document.querySelectorAll<HTMLButtonElement>(".role-button").forEach((button) => {
+  button.addEventListener("click", () => {
+    selectedRole = button.dataset.role === "liquidity" ? "liquidity" : "borrower";
+    localStorage.setItem("selectedRole", selectedRole);
+    applyRoleView();
+  });
 });
 
 (document.getElementById("market-select") as HTMLSelectElement).addEventListener("change", async (event) => {
@@ -511,22 +503,6 @@ disconnectBtn.addEventListener("click", async () => {
   localStorage.setItem("selectedMarket", marketConfigs[selectedMarketIndex].lend);
   txEl.textContent = "Switched market. Refreshing market-local state…";
   await load();
-});
-
-faucetStockBtn.addEventListener("click", async () => {
-  try {
-    await mintFromFaucet(stockAddress!, mockStockAbi, faucetStockAmount, "selected asset", assetDecimals);
-  } catch (err) {
-    faucetStatus.textContent = `Faucet error: ${err instanceof Error ? err.message : String(err)}`;
-  }
-});
-
-faucetUsdcBtn.addEventListener("click", async () => {
-  try {
-    await mintFromFaucet(usdcAddress!, mockUsdcAbi, faucetUsdcAmount, "canonical stablecoin", stablecoinDecimals);
-  } catch (err) {
-    faucetStatus.textContent = `Faucet error: ${err instanceof Error ? err.message : String(err)}`;
-  }
 });
 
 declare global {
@@ -537,4 +513,9 @@ declare global {
   }
 }
 
-void load();
+applyRoleView();
+void load().catch((err) => {
+  status.textContent = err instanceof Error ? err.message : String(err);
+  status.className = "notice notice-error";
+  registryStatus.className = "status-value status-bad";
+});

@@ -3,184 +3,169 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>stonk-lend — stock-backed loans on Base Sepolia</title>
+    <title>stonk-lend — isolated lending markets</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <main>
-      <h1>stonk-lend</h1>
-      <p class="sub">Borrow stablecoins against a tokenized stock. Base Sepolia testnet only — no real funds.</p>
-      <p id="status">Fill in <code>.env</code> with the deployed contract addresses, then run <code>npm run dev</code>.</p>
-      <section>
-        <h2>Isolated Market</h2>
-        <label>Market <select id="market-select" hidden></select></label>
-        <p class="sub">Every view and action below is scoped to the selected Eligible Asset. Switching markets refreshes the position, liquidity, rate, impairment, auction, and governance state.</p>
+    <main class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="eyebrow">BASE SEPOLIA · TESTNET</span>
+          <h1>stonk-lend</h1>
+        </div>
+        <div class="topbar-status">
+          <div class="status-item">
+            <span class="status-label">Asset Discovery</span>
+            <strong id="registry-status" class="status-value">Not configured</strong>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Wallet</span>
+            <strong id="wallet-status" class="status-value">Not connected</strong>
+          </div>
+          <button id="connect" class="button button-primary" type="button">Connect wallet</button>
+          <button id="switch-network" class="button button-primary" type="button" hidden>Switch to Base Sepolia</button>
+          <button id="choose-wallet" class="button button-quiet" type="button" hidden>Choose another</button>
+          <button id="disconnect" class="button button-quiet" type="button" hidden>Disconnect</button>
+        </div>
+      </header>
+
+      <div id="status" class="notice notice-info">Fill in <code>.env</code> with the deployed contract addresses, then run <code>npm run dev</code>.</div>
+      <div id="tx" class="notice notice-info" role="status" aria-live="polite"></div>
+
+      <section class="context-bar">
+        <div>
+          <span class="eyebrow">CURRENT MARKET</span>
+          <h2 id="market-heading">Isolated Market</h2>
+          <p class="sub">Each market contains one eligible tokenized equity and the canonical stablecoin.</p>
+        </div>
+        <label class="market-picker">Market <select id="market-select" hidden></select></label>
+        <div class="role-switcher" role="group" aria-label="Product view">
+          <button class="role-button active" type="button" data-role="borrower">Borrower</button>
+          <button class="role-button" type="button" data-role="liquidity">Liquidity Provider</button>
+        </div>
       </section>
-      <p id="paused" class="warn" hidden>⚠ This market's collateral transfers are PAUSED. Deposit, borrow and withdraw are blocked until transfers resume. Repay still works.</p>
-      <section id="market-state">
-        <h2>Market safety state</h2>
-        <p>State: <strong id="m-state">—</strong></p>
-        <p>Reason: <strong id="m-reason">—</strong></p>
-        <p>Bad Debt: <strong id="m-bad-debt">—</strong></p>
-        <p>Recovery contribution remaining: <strong id="m-recovery">—</strong></p>
+
+      <section id="market-state" class="panel panel-alert" data-view="common">
+        <div class="section-heading">
+          <div><span class="eyebrow">RISK STATE</span><h2>Market safety</h2></div>
+          <strong id="m-state" class="badge">—</strong>
+        </div>
+        <div class="metric-grid compact">
+          <div><span>Impairment reason</span><strong id="m-reason">—</strong></div>
+          <div><span>Bad Debt</span><strong id="m-bad-debt">—</strong></div>
+          <div><span>Recovery remaining</span><strong id="m-recovery">—</strong></div>
+        </div>
         <p id="m-actions">—</p>
-        <button id="btn-recover" type="button" hidden>Recover market (governance)</button>
         <div class="row">
+          <button id="btn-recover" class="button" type="button" hidden>Recover market</button>
           <label>USDC recovery contribution <input id="in-recovery" type="number" min="0" step="any" placeholder="1000" /></label>
-          <button id="btn-recover-bad-debt" type="button">Cover Bad Debt</button>
+          <button id="btn-recover-bad-debt" class="button" type="button">Cover Bad Debt</button>
         </div>
       </section>
 
-      <section>
-        <h2>Asset Discovery and eligibility</h2>
-        <p class="sub">Discovery metadata is informational. Only Risk Governance approval and market activation make an asset eligible collateral.</p>
-        <dl id="asset-lifecycle">
-          <div><dt>Discovery record</dt><dd id="a-discovery">—</dd></div>
-          <div><dt>Lifecycle</dt><dd id="a-status">—</dd></div>
-          <div><dt>Approved oracle</dt><dd id="a-oracle">—</dd></div>
-          <div><dt>Isolated Market</dt><dd id="a-market">—</dd></div>
-        </dl>
-      </section>
+      <div class="dashboard-grid">
+        <div class="main-column">
+          <section class="panel" data-view="common">
+            <div class="section-heading"><div><span class="eyebrow">DISCOVERY</span><h2>Asset eligibility</h2></div><span class="badge badge-neutral">Informational</span></div>
+            <p class="sub">Asset Discovery does not make an asset eligible. Risk Governance approval and market activation do.</p>
+            <dl class="details-grid" id="asset-lifecycle">
+              <div><dt>Discovery record</dt><dd id="a-discovery">—</dd></div>
+              <div><dt>Lifecycle</dt><dd id="a-status">—</dd></div>
+              <div><dt>Approved oracle</dt><dd id="a-oracle">—</dd></div>
+              <div><dt>Isolated Market</dt><dd id="a-market">—</dd></div>
+            </dl>
+          </section>
 
-      <section>
-        <h2>Market</h2>
-        <dl id="market">
-          <div><dt>Collateral</dt><dd id="m-stock">—</dd></div>
-          <div><dt>Stock price (feed)</dt><dd id="m-price">—</dd></div>
-          <div><dt>Max LTV</dt><dd id="m-ltv">—</dd></div>
-          <div><dt>Liquidation threshold</dt><dd id="m-threshold">—</dd></div>
-          <div><dt>Interest rate</dt><dd id="m-interest">—</dd></div>
-          <div><dt>Liquidation bonus</dt><dd>5%</dd></div>
-          <div><dt>Available market liquidity</dt><dd id="m-liquidity">—</dd></div>
-          <div><dt>Market utilization</dt><dd id="m-utilization">—</dd></div>
-          <div><dt>Current borrow rate</dt><dd id="m-rate">—</dd></div>
-        </dl>
-      </section>
+          <section class="panel" data-view="common">
+            <div class="section-heading"><div><span class="eyebrow">MARKET OVERVIEW</span><h2>Market metrics</h2></div></div>
+            <dl class="details-grid">
+              <div><dt>Collateral</dt><dd id="m-stock">—</dd></div>
+              <div><dt>Asset price</dt><dd id="m-price">—</dd></div>
+              <div><dt>Max LTV</dt><dd id="m-ltv">—</dd></div>
+              <div><dt>Liquidation threshold</dt><dd id="m-threshold">—</dd></div>
+              <div><dt>Interest rate</dt><dd id="m-interest">—</dd></div>
+              <div><dt>Available liquidity</dt><dd id="m-liquidity">—</dd></div>
+              <div><dt>Utilization</dt><dd id="m-utilization">—</dd></div>
+              <div><dt>Current borrow rate</dt><dd id="m-rate">—</dd></div>
+            </dl>
+          </section>
 
-      <section>
-        <h2>Risk Governance</h2>
-        <dl id="governance">
-          <div><dt>Governance authority</dt><dd id="g-authority">—</dd></div>
-          <div><dt>Market state</dt><dd id="g-state">—</dd></div>
-          <div><dt>Impairment reason</dt><dd id="g-reason">—</dd></div>
-          <div><dt>Timelock delay</dt><dd id="g-delay">—</dd></div>
-          <div><dt>Pending max LTV</dt><dd id="g-pending-ltv">—</dd></div>
-        </dl>
-        <p class="sub">Risk changes are market-scoped and become active only after the visible timelock. An impaired market blocks new exposure while repayment remains available.</p>
-      </section>
+          <section id="position" class="panel" data-view="borrower" hidden>
+            <div class="section-heading"><div><span class="eyebrow">BORROWER</span><h2>Your position</h2></div><span id="p-hf" class="badge">—</span></div>
+            <div class="metric-grid">
+              <div><span>Collateral value</span><strong id="p-value">—</strong></div>
+              <div><span>Total owed</span><strong id="p-debt">—</strong></div>
+              <div><span>Available to borrow</span><strong id="p-maxborrow">—</strong></div>
+              <div><span>Liquidation price</span><strong id="p-liqprice">—</strong></div>
+            </div>
+            <dl class="details-grid">
+              <div><dt>Eligible asset deposited</dt><dd id="p-collateral">—</dd></div>
+              <div><dt>Debt principal</dt><dd id="p-principal">—</dd></div>
+              <div><dt>Interest accrued</dt><dd id="p-interest">—</dd></div>
+            </dl>
+            <div class="bar"><div id="hfbar"></div></div>
+            <p class="sub" id="hf-note">Connect a wallet to view your health factor.</p>
+          </section>
 
-      <section id="liquidity" hidden>
-        <h2>Liquidity Provider claim</h2>
-        <dl>
-          <div><dt>Your market claim</dt><dd id="lp-claim">—</dd></div>
-          <div><dt>Available to withdraw</dt><dd id="lp-available">—</dd></div>
-        </dl>
-        <div class="row">
-          <label>USDC to supply <input id="in-supply" type="number" min="0" step="any" placeholder="1000" /></label>
-          <button id="btn-supply" type="button">Supply liquidity</button>
-        </div>
-        <div class="row">
-          <label>USDC to withdraw <input id="in-withdraw-liquidity" type="number" min="0" step="any" placeholder="1000" /></label>
-          <button id="btn-withdraw-liquidity" type="button">Withdraw liquidity</button>
-        </div>
-      </section>
+          <section id="liquidity" class="panel" data-view="liquidity" hidden>
+            <div class="section-heading"><div><span class="eyebrow">LIQUIDITY PROVIDER</span><h2>Your market claim</h2></div></div>
+            <div class="metric-grid">
+              <div><span>Market claim</span><strong id="lp-claim">—</strong></div>
+              <div><span>Available to withdraw</span><strong id="lp-available">—</strong></div>
+            </div>
+            <div class="action-card">
+              <label>USDC to supply <input id="in-supply" type="number" min="0" step="any" placeholder="1000" /></label>
+              <button id="btn-supply" class="button button-primary" type="button">Supply liquidity</button>
+            </div>
+            <div class="action-card">
+              <label>USDC to withdraw <input id="in-withdraw-liquidity" type="number" min="0" step="any" placeholder="1000" /></label>
+              <button id="btn-withdraw-liquidity" class="button" type="button">Withdraw liquidity</button>
+            </div>
+          </section>
 
-      <section id="position" hidden>
-        <h2>Your position</h2>
-        <dl>
-          <div><dt>Eligible asset deposited</dt><dd id="p-collateral">—</dd></div>
-          <div><dt>Market collateral value</dt><dd id="p-value">—</dd></div>
-          <div><dt>Debt (principal)</dt><dd id="p-principal">—</dd></div>
-          <div><dt>Interest accrued</dt><dd id="p-interest">—</dd></div>
-          <div><dt>Total owed</dt><dd id="p-debt">—</dd></div>
-          <div><dt>Max you can still borrow</dt><dd id="p-maxborrow">—</dd></div>
-          <div><dt>Liquidation price</dt><dd id="p-liqprice">—</dd></div>
-          <div><dt>Health factor</dt><dd id="p-hf">—</dd></div>
-        </dl>
-        <div class="bar"><div id="hfbar"></div></div>
-        <p class="sub" id="hf-note">Health factor 1.00 = liquidatable. Below 1.00 anyone may liquidate you.</p>
-      </section>
+          <section class="panel" data-view="borrower" hidden>
+            <div class="section-heading"><div><span class="eyebrow">BORROWER ACTIONS</span><h2>Manage borrowing</h2></div></div>
+            <div class="action-card"><label>Collateral amount <input id="in-deposit" type="number" min="0" step="any" placeholder="10" /></label><input id="in-deposit-token" type="hidden" /><button id="btn-deposit" class="button button-primary" type="button">Deposit collateral</button></div>
+            <div class="action-card"><label>USDC to borrow <input id="in-borrow" type="number" min="0" step="any" placeholder="500" /></label><button id="btn-borrow" class="button button-primary" type="button">Borrow USDC</button></div>
+            <div class="action-card"><label>USDC to repay <input id="in-repay" type="number" min="0" step="any" placeholder="500" /></label><button id="btn-repay" class="button" type="button">Repay</button><button id="btn-repay-all" class="button button-quiet" type="button">Repay all</button></div>
+            <div class="action-card"><label>Collateral amount <input id="in-withdraw" type="number" min="0" step="any" placeholder="10" /></label><input id="in-withdraw-token" type="hidden" /><button id="btn-withdraw" class="button" type="button">Withdraw collateral</button></div>
+          </section>
 
-      <section id="auction">
-        <h2>Liquidation Dutch Auction</h2>
-        <p class="sub">Unsafe positions can be offered through a bounded, time-limited sale. Settlement is disabled while the market is impaired.</p>
-        <dl>
-          <div><dt>Auction status</dt><dd id="a-status">No active auction</dd></div>
-          <div><dt>Borrower</dt><dd id="a-borrower">—</dd></div>
-          <div><dt>Collateral remaining</dt><dd id="a-collateral">—</dd></div>
-          <div><dt>Debt remaining</dt><dd id="a-debt">—</dd></div>
-          <div><dt>Current price</dt><dd id="a-price">—</dd></div>
-          <div><dt>Expires</dt><dd id="a-expiry">—</dd></div>
-        </dl>
-        <div class="row">
-          <label>Unsafe borrower <input id="in-auction-borrower" type="text" placeholder="Borrower address" /></label>
-          <label>Collateral to offer <input id="in-auction-collateral" type="number" min="0" step="any" placeholder="10" /></label>
-          <button id="btn-start-auction" type="button">Start auction</button>
-        </div>
-        <div class="row">
-          <label>Collateral to buy <input id="in-auction-buy" type="number" min="0" step="any" placeholder="1" /></label>
-          <button id="btn-buy-auction" type="button">Buy collateral</button>
-          <button id="btn-expire-auction" type="button">Expire auction</button>
-        </div>
-      </section>
+          <section id="auction" class="panel" data-view="liquidity" hidden>
+            <div class="section-heading"><div><span class="eyebrow">LIQUIDATION</span><h2>Dutch auction</h2></div></div>
+            <p class="sub">Unsafe positions can be offered through a bounded sale. Settlement is disabled while the market is impaired.</p>
+            <dl class="details-grid">
+              <div><dt>Auction status</dt><dd id="a-status">No active auction</dd></div>
+              <div><dt>Borrower</dt><dd id="a-borrower">—</dd></div>
+              <div><dt>Collateral remaining</dt><dd id="a-collateral">—</dd></div>
+              <div><dt>Debt remaining</dt><dd id="a-debt">—</dd></div>
+              <div><dt>Current price</dt><dd id="a-price">—</dd></div>
+              <div><dt>Expires</dt><dd id="a-expiry">—</dd></div>
+            </dl>
+            <div class="action-card"><label>Borrower <input id="in-auction-borrower" type="text" placeholder="Borrower address" /></label><label>Collateral <input id="in-auction-collateral" type="number" min="0" step="any" placeholder="10" /></label><button id="btn-start-auction" class="button" type="button">Start auction</button></div>
+            <div class="action-card"><label>Collateral to buy <input id="in-auction-buy" type="number" min="0" step="any" placeholder="1" /></label><button id="btn-buy-auction" class="button button-primary" type="button">Buy collateral</button><button id="btn-expire-auction" class="button button-quiet" type="button">Expire auction</button></div>
+          </section>
 
-      <section>
-        <h2>Deposit → borrow → repay → withdraw</h2>
-        <div class="row">
-          <label>Collateral token <input id="in-deposit-token" type="text" placeholder="Registered token address" /></label>
-          <label>Token amount <input id="in-deposit" type="number" min="0" step="any" placeholder="10" /></label>
-          <button id="btn-deposit" type="button">Deposit</button>
         </div>
-        <div class="row">
-          <label>USDC to borrow <input id="in-borrow" type="number" min="0" step="any" placeholder="500" /></label>
-          <button id="btn-borrow" type="button">Borrow</button>
-        </div>
-        <div class="row">
-          <label>USDC to repay <input id="in-repay" type="number" min="0" step="any" placeholder="500" /></label>
-          <button id="btn-repay" type="button">Repay</button>
-          <button id="btn-repay-all" type="button">Repay all</button>
-        </div>
-        <div class="row">
-          <label>Collateral token <input id="in-withdraw-token" type="text" placeholder="Registered token address" /></label>
-          <label>Token amount <input id="in-withdraw" type="number" min="0" step="any" placeholder="10" /></label>
-          <button id="btn-withdraw" type="button">Withdraw</button>
-        </div>
-        <p id="tx"></p>
-      </section>
 
-      <section>
-        <h2>Stress scenario — overnight gap + paused transfers</h2>
-        <p class="sub">Stock markets aren’t always liquid: prices gap overnight, and collateral transfers can pause. These buttons move the mock price feed and pause the mock token (testnet only; only the mock owner’s wallet can call them).</p>
-        <button id="btn-gap" type="button">Simulate overnight gap −30%</button>
-        <button id="btn-restore" type="button">Restore price to $250</button>
-        <button id="btn-pause" type="button">Pause transfers</button>
-        <button id="btn-unpause" type="button">Unpause transfers</button>
-        <p id="stress"></p>
-      </section>
-
-      <section id="faucet" hidden>
-        <h2>Local faucet</h2>
-        <p class="sub">Development mode only. These mock tokens are owner-mintable, so minting works only from the wallet that deployed the mocks.</p>
-        <div class="row faucet-token">
-          <strong>Selected eligible asset</strong>
-          <span>Collateral for the selected market</span>
-          <span>Balance: <span id="faucet-stock-balance">—</span></span>
-          <input id="faucet-stock-amount" type="number" min="0" step="any" placeholder="100" />
-          <button id="faucet-stock" type="button">Mint selected asset</button>
-        </div>
-        <div class="row faucet-token">
-          <strong>Canonical stablecoin</strong>
-          <span>Debt and liquidity asset for the selected market</span>
-          <span>Balance: <span id="faucet-usdc-balance">—</span></span>
-          <input id="faucet-usdc-amount" type="number" min="0" step="any" placeholder="10000" />
-          <button id="faucet-usdc" type="button">Mint canonical stablecoin</button>
-        </div>
-        <p id="faucet-status"></p>
-      </section>
-
-      <p class="sub">Borrowing avoids a sale but adds debt and liquidation risk. This prototype exposes one isolated market: collateral, oracle, debt and liquidity are scoped to this eligible asset.</p>
-      <button id="connect" type="button">Connect wallet</button>
-      <button id="disconnect" type="button" hidden>Disconnect wallet</button>
+        <aside class="side-column">
+          <section class="panel" data-view="common">
+            <div class="section-heading"><div><span class="eyebrow">GOVERNANCE</span><h2>Risk controls</h2></div></div>
+            <dl class="details-grid">
+              <div><dt>Authority</dt><dd id="g-authority">—</dd></div>
+              <div><dt>Market state</dt><dd id="g-state">—</dd></div>
+              <div><dt>Impairment reason</dt><dd id="g-reason">—</dd></div>
+              <div><dt>Timelock delay</dt><dd id="g-delay">—</dd></div>
+              <div><dt>Pending max LTV</dt><dd id="g-pending-ltv">—</dd></div>
+            </dl>
+          </section>
+          <section class="panel panel-soft" data-view="common">
+            <h3>How this works</h3>
+            <p class="sub">Borrowers pledge eligible tokenized equity for a stablecoin loan. Liquidity Providers supply USDC to one isolated market and receive a pro-rata claim.</p>
+            <p class="sub">Discovery is informational. Risk Governance controls approval, parameters, and recovery.</p>
+          </section>
+        </aside>
+      </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -36,6 +36,10 @@ The frontend expects these environment variables: `VITE_BASE_SEPOLIA_RPC_URL`, `
 
 ## Agent skills
 
+### Solidity
+
+use ethskills skill always
+
 ### Issue tracker
 
 Issues and specs are tracked as local Markdown files under `.scratch/`. See `docs/agents/issue-tracker.md`.

@@ -77,7 +77,7 @@ contract AssetDiscoveryRegistry {
     error InvalidMarket();
     error DuplicateMarket();
     error NotRiskGovernance();
-    error TimelockNotExpired();
+    error TimelockNotExpired(uint256 eta);
 
     constructor(uint256 governanceDelay_, address canonicalStablecoin_) {
         if (canonicalStablecoin_ == address(0)) revert InvalidMarket();
@@ -140,7 +140,7 @@ contract AssetDiscoveryRegistry {
     function executeAssetApproval(address asset) external onlyRiskGovernance {
         PendingApproval memory pending = pendingApprovals[asset];
         if (!pending.exists) revert InvalidStatus();
-        if (block.timestamp < pending.eta) revert TimelockNotExpired();
+        if (block.timestamp < pending.eta) revert TimelockNotExpired(pending.eta);
         oracleOf[asset] = pending.oracle;
         assetStatus[asset] = AssetStatus.Approved;
         delete pendingApprovals[asset];
@@ -202,7 +202,7 @@ contract AssetDiscoveryRegistry {
     function executeAssetRevocation(address asset) external onlyRiskGovernance {
         PendingRevocation memory pending = pendingRevocations[asset];
         if (!pending.exists) revert InvalidStatus();
-        if (block.timestamp < pending.eta) revert TimelockNotExpired();
+        if (block.timestamp < pending.eta) revert TimelockNotExpired(pending.eta);
         assetStatus[asset] = AssetStatus.Revoked;
         if (marketOf[asset] != address(0)) marketStatus[marketOf[asset]] = AssetStatus.Revoked;
         delete pendingRevocations[asset];
