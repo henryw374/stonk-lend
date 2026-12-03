@@ -20,7 +20,7 @@ npm run build
 npm run dev
 ```
 
-For a local demo, start `anvil --chain-id 84532`, deploy with `forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --private-key <anvil-private-key> --broadcast`, then put the printed addresses plus `VITE_BASE_SEPOLIA_RPC_URL` in `frontend/.env` before starting Vite. Deployment and stress scripts are intended for test wallets and Base Sepolia only.
+For local development, fork Base Mainnet with `anvil --fork-url "$BASE_MAINNET_RPC_URL" --chain-id 31337`, deploy with `forge script script/DeployBaseFork.s.sol --rpc-url http://127.0.0.1:8545 --private-key <anvil-deployer-private-key> --broadcast`, then seed non-deployer wallets with `node scripts/seed-fork-wallet.mjs <wallet> TSLAc,AAPLc`. The deploy script writes `frontend/.env` with the local chain ID, RPC URL, and registry address. `Deploy.s.sol` remains the isolated mock/Base Sepolia path.
 
 ## Cross-layer workflow
 
@@ -32,7 +32,7 @@ python3 /tmp/gen_abi.py
 
 The generator is intentionally kept outside the repository. Do not hand-edit generated ABI entries; update the contracts, rebuild, regenerate, and then run the frontend TypeScript/build check.
 
-The frontend expects these environment variables: `VITE_BASE_SEPOLIA_RPC_URL`, `VITE_STONK_LEND_ADDRESS`, `VITE_STOCK_ADDRESS`, `VITE_USDC_ADDRESS`, and `VITE_FEED_ADDRESS`. `.env` is ignored and must contain only test deployment addresses.
+The frontend expects `VITE_CHAIN_ID` (default `8453`), `VITE_RPC_URL`, and `VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS`. It retains `VITE_BASE_SEPOLIA_RPC_URL` as a compatibility fallback. `.env` is ignored and must contain only test deployment addresses.
 
 ## Agent skills
 

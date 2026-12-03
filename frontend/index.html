@@ -10,7 +10,7 @@
     <main class="app-shell">
       <header class="topbar">
         <div class="brand">
-          <span class="eyebrow">BASE SEPOLIA · TESTNET</span>
+          <span id="network-badge" class="eyebrow">BASE MAINNET</span>
           <h1>stonk-lend</h1>
         </div>
         <div class="topbar-status">
@@ -23,14 +23,25 @@
             <strong id="wallet-status" class="status-value">Not connected</strong>
           </div>
           <button id="connect" class="button button-primary" type="button">Connect wallet</button>
-          <button id="switch-network" class="button button-primary" type="button" hidden>Switch to Base Sepolia</button>
+          <button id="switch-network" class="button button-primary" type="button" hidden>Switch network</button>
           <button id="choose-wallet" class="button button-quiet" type="button" hidden>Choose another</button>
           <button id="disconnect" class="button button-quiet" type="button" hidden>Disconnect</button>
         </div>
       </header>
 
-      <div id="status" class="notice notice-info">Fill in <code>.env</code> with the deployed contract addresses, then run <code>npm run dev</code>.</div>
+      <div id="status" class="notice notice-info">Configure the RPC URL and registry address in <code>frontend/.env</code>, then run <code>npm run dev</code>.</div>
       <div id="tx" class="notice notice-info" role="status" aria-live="polite"></div>
+
+      <section class="panel" id="eligible-markets">
+        <div class="section-heading">
+          <div><span class="eyebrow">WALLET &amp; ELIGIBLE MARKETS</span><h2>Choose a B20 market</h2></div>
+          <span class="badge badge-neutral"><span id="catalog-count">—</span> · USDC <span id="usdc-balance">—</span></span>
+        </div>
+        <p class="sub">Cataloged Base B20 assets are eligible without governance approval. Activate a market for any held stock—or browse the catalog to supply USDC.</p>
+        <div id="catalog-list" class="catalog-list">
+          <p id="catalog-empty" class="sub">Connect a wallet to scan balances, or configure the registry to browse the catalog.</p>
+        </div>
+      </section>
 
       <section class="context-bar">
         <div>
@@ -67,11 +78,11 @@
         <div class="main-column">
           <section class="panel" data-view="common">
             <div class="section-heading"><div><span class="eyebrow">DISCOVERY</span><h2>Asset eligibility</h2></div><span class="badge badge-neutral">Informational</span></div>
-            <p class="sub">Asset Discovery does not make an asset eligible. Risk Governance approval and market activation do.</p>
+            <p class="sub">Coinbase catalog entries are automatically eligible. Risk Governance retains control of risk parameters, impairment, upgrades, and emergency revocation.</p>
             <dl class="details-grid" id="asset-lifecycle">
               <div><dt>Discovery record</dt><dd id="a-discovery">—</dd></div>
               <div><dt>Lifecycle</dt><dd id="a-status">—</dd></div>
-              <div><dt>Approved oracle</dt><dd id="a-oracle">—</dd></div>
+              <div><dt>Chainlink NAV feed</dt><dd id="a-oracle">—</dd></div>
               <div><dt>Isolated Market</dt><dd id="a-market">—</dd></div>
             </dl>
           </section>
@@ -162,7 +173,7 @@
           <section class="panel panel-soft" data-view="common">
             <h3>How this works</h3>
             <p class="sub">Borrowers pledge eligible tokenized equity for a stablecoin loan. Liquidity Providers supply USDC to one isolated market and receive a pro-rata claim.</p>
-            <p class="sub">Discovery is informational. Risk Governance controls approval, parameters, and recovery.</p>
+            <p class="sub">The Coinbase catalog makes Base B20 assets automatically eligible. Risk Governance controls parameters, impairment, upgrades, recovery, and emergency revocation.</p>
           </section>
         </aside>
       </div>

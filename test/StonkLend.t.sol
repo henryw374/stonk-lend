@@ -64,11 +64,8 @@ contract StonkLendTest is Test {
     }
 
     function _register(MockStockToken asset, address feed_, StonkLend market_) internal {
-        registry.recordDiscovery(keccak256(abi.encode(address(asset))), address(asset), "asset", "asset", "uri");
-        registry.approveAsset(address(asset), feed_);
-        vm.warp(block.timestamp + registry.governanceDelay());
-        registry.executeAssetApproval(address(asset));
-        registry.activateMarket(address(asset), address(market_));
+        registry.recordDiscovery(keccak256(abi.encode(address(asset))), address(asset), feed_, "asset", "asset", "uri");
+        registry.attachMarket(address(asset), address(market_));
     }
 
     function _collateralValue(StonkLend market_, uint256 collateralAmount) internal view returns (uint256) {
@@ -750,6 +747,31 @@ contract StonkLendTest is Test {
         assertGt(secondMarket.liquidityClaim(provider), secondClaimBefore);
         assertEq(secondMarket.currentBorrowRateBps(), secondRateBefore);
         assertEq(uint8(secondMarket.marketState()), uint8(StonkLend.MarketState.Active));
+    }
+
+    function testStaleFeedAllowsMarketActivationAndImpairsOnUse() public {
+        MockStockToken staleStock = new MockStockToken();
+        MockPriceFeed staleFeed = new MockPriceFeed(150e8);
+        registry.setFactory(address(factory));
+        registry.recordDiscovery(
+            keccak256("coinbase:stale"), address(staleStock), address(staleFeed), "STALE", "Stale Stock", "uri"
+        );
+        vm.warp(block.timestamp + 73 hours);
+
+        vm.prank(other);
+        StonkLend staleMarket = StonkLend(registry.activateMarket(address(staleStock)));
+        assertEq(uint8(staleMarket.marketState()), uint8(StonkLend.MarketState.Active));
+
+        staleStock.mint(borrower, 10 ether);
+        vm.startPrank(borrower);
+        staleStock.approve(address(staleMarket), 10 ether);
+        vm.expectRevert(StonkLend.MarketNotActive.selector);
+        staleMarket.deposit(1 ether);
+        vm.stopPrank();
+
+        staleMarket.refreshMarketState();
+        assertEq(uint8(staleMarket.marketState()), uint8(StonkLend.MarketState.Impaired));
+        assertEq(uint8(staleMarket.impairmentReason()), uint8(StonkLend.ImpairmentReason.StaleOracle));
     }
 }
 

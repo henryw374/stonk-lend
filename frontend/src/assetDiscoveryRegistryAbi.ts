@@ -25,32 +25,15 @@ export const assetDiscoveryRegistryAbi = [
         "name": "asset",
         "type": "address",
         "internalType": "address"
-      },
+      }
+    ],
+    "outputs": [
       {
         "name": "market",
         "type": "address",
         "internalType": "address"
       }
     ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "approveAsset",
-    "inputs": [
-      {
-        "name": "asset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "oracle_",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {
@@ -71,6 +54,24 @@ export const assetDiscoveryRegistryAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "attachMarket",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "market",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -150,7 +151,7 @@ export const assetDiscoveryRegistryAbi = [
   },
   {
     "type": "function",
-    "name": "executeAssetApproval",
+    "name": "executeAssetRevocation",
     "inputs": [
       {
         "name": "asset",
@@ -163,16 +164,16 @@ export const assetDiscoveryRegistryAbi = [
   },
   {
     "type": "function",
-    "name": "executeAssetRevocation",
-    "inputs": [
+    "name": "factory",
+    "inputs": [],
+    "outputs": [
       {
-        "name": "asset",
+        "name": "",
         "type": "address",
         "internalType": "address"
       }
     ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -188,6 +189,44 @@ export const assetDiscoveryRegistryAbi = [
         "name": "markets",
         "type": "address[]",
         "internalType": "address[]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getCatalog",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "assets",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "symbols",
+        "type": "string[]",
+        "internalType": "string[]"
+      },
+      {
+        "name": "names",
+        "type": "string[]",
+        "internalType": "string[]"
+      },
+      {
+        "name": "oracles",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "markets",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "statuses",
+        "type": "uint8[]",
+        "internalType": "enum AssetDiscoveryRegistry.AssetStatus[]"
       }
     ],
     "stateMutability": "view"
@@ -302,35 +341,6 @@ export const assetDiscoveryRegistryAbi = [
   },
   {
     "type": "function",
-    "name": "pendingApprovals",
-    "inputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "oracle",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "eta",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "exists",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "pendingRevocations",
     "inputs": [
       {
@@ -373,6 +383,11 @@ export const assetDiscoveryRegistryAbi = [
         "internalType": "address"
       },
       {
+        "name": "oracle_",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
         "name": "symbol",
         "type": "string",
         "internalType": "string"
@@ -386,6 +401,51 @@ export const assetDiscoveryRegistryAbi = [
         "name": "metadataUri",
         "type": "string",
         "internalType": "string"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "recordDiscoveryBatch",
+    "inputs": [
+      {
+        "name": "entries",
+        "type": "tuple[]",
+        "internalType": "struct AssetDiscoveryRegistry.DiscoveryInput[]",
+        "components": [
+          {
+            "name": "discoveryId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "asset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "oracle",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "symbol",
+            "type": "string",
+            "internalType": "string"
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "internalType": "string"
+          },
+          {
+            "name": "metadataUri",
+            "type": "string",
+            "internalType": "string"
+          }
+        ]
       }
     ],
     "outputs": [],
@@ -424,17 +484,12 @@ export const assetDiscoveryRegistryAbi = [
   },
   {
     "type": "function",
-    "name": "setReviewStatus",
+    "name": "setFactory",
     "inputs": [
       {
-        "name": "asset",
+        "name": "factory_",
         "type": "address",
         "internalType": "address"
-      },
-      {
-        "name": "status",
-        "type": "uint8",
-        "internalType": "enum AssetDiscoveryRegistry.AssetStatus"
       }
     ],
     "outputs": [],
@@ -452,6 +507,12 @@ export const assetDiscoveryRegistryAbi = [
       },
       {
         "name": "asset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "oracle",
         "type": "address",
         "indexed": true,
         "internalType": "address"
@@ -479,44 +540,6 @@ export const assetDiscoveryRegistryAbi = [
   },
   {
     "type": "event",
-    "name": "AssetReviewStatusChanged",
-    "inputs": [
-      {
-        "name": "asset",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "status",
-        "type": "uint8",
-        "indexed": true,
-        "internalType": "enum AssetDiscoveryRegistry.AssetStatus"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "EligibleAssetApproved",
-    "inputs": [
-      {
-        "name": "asset",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "oracle",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
     "name": "EligibleAssetRevoked",
     "inputs": [
       {
@@ -530,6 +553,19 @@ export const assetDiscoveryRegistryAbi = [
         "type": "bytes32",
         "indexed": true,
         "internalType": "bytes32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "FactoryUpdated",
+    "inputs": [
+      {
+        "name": "factory",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
       }
     ],
     "anonymous": false

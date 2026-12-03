@@ -28,14 +28,14 @@ interface IAssetDiscoveryRegistry {
 }
 
 /// @title StonkLend
-/// @notice One isolated market for one governance-approved eligible asset and
-/// the canonical stablecoin. This Base Sepolia prototype is not audited.
+/// @notice One isolated market for one eligible Base B20 tokenized equity and
+/// the canonical stablecoin. This prototype is not audited.
 contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     using SafeERC20 for IERC20;
 
     uint256 public constant HEALTH_FACTOR_SCALE = 1e18;
     uint256 public constant YEAR = 365 days;
-    uint256 public constant DEFAULT_MAX_PRICE_AGE = 1 hours;
+    uint256 public constant DEFAULT_MAX_PRICE_AGE = 72 hours;
     uint256 public constant DEFAULT_GOVERNANCE_DELAY = 2 days;
     uint256 public constant BASE_RATE_BPS = 500;
     uint256 public constant MAX_RATE_BPS = 6_500;
@@ -93,7 +93,6 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     MarketState public marketState;
     ImpairmentReason public impairmentReason;
     bytes32 public governanceImpairmentReason;
-    bool public eligibleAssetApproved;
     mapping(RiskParameter => PendingRiskChange) public pendingRiskChanges;
 
     struct Position {
@@ -140,7 +139,6 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
 
     RateSnapshot public rateSnapshot;
 
-    event EligibleAssetApproved(address indexed asset, address indexed oracle, bytes32 indexed marketId);
     event MarketCreated(bytes32 indexed marketId, address indexed asset, address indexed stablecoin);
     event MarketStateChanged(MarketState state);
     event EmergencyMarketStateChanged(MarketState indexed state, bytes32 indexed reason);
@@ -204,7 +202,6 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     error AuctionSettlementBlocked();
     error BadDebtRecoveryExceeded();
     error NoBadDebtToRecover();
-    error OnlyAssetDiscoveryRegistry();
 
     constructor() Ownable(address(this)) {
         _disableInitializers();
@@ -240,20 +237,13 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         governanceDelay = DEFAULT_GOVERNANCE_DELAY;
         assetDiscoveryRegistry = registry;
         _transferOwnership(initialOwner);
-        eligibleAssetApproved = false;
         marketState = MarketState.Active;
         impairmentReason = ImpairmentReason.None;
         lastMarketAccrual = block.timestamp;
         lastRateBps = BASE_RATE_BPS;
         rateSnapshot = RateSnapshot(0, BASE_RATE_BPS, block.timestamp);
-        _price();
+        _validateOracleLiveness();
         emit MarketCreated(marketId, asset, stablecoin);
-    }
-
-    function approveEligibleAsset() external {
-        if (msg.sender != assetDiscoveryRegistry) revert OnlyAssetDiscoveryRegistry();
-        eligibleAssetApproved = true;
-        emit EligibleAssetApproved(address(eligibleAsset), address(oracle), marketId);
     }
 
     // ---- Market administration and funding ----
@@ -813,10 +803,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     function _requireActive() internal view {
         // State-changing entry points call _syncImpairment before this check.
         // Keep this helper view so read-only callers cannot mutate state.
-        if (
-            !eligibleAssetApproved || !IAssetDiscoveryRegistry(assetDiscoveryRegistry).isEligibleMarket(address(this))
-                || marketState != MarketState.Active
-        ) {
+        if (!IAssetDiscoveryRegistry(assetDiscoveryRegistry).isEligibleMarket(address(this)) || marketState != MarketState.Active) {
             if (impairmentReason == ImpairmentReason.CollateralTransfersPaused) {
                 revert CollateralTransfersPaused();
             }
@@ -874,6 +861,18 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         uint256 valueAtOracleDecimals = Math.mulDiv(amount, _price(), 10 ** assetDecimals);
         if (oracleDecimals > 8) return valueAtOracleDecimals / 10 ** (oracleDecimals - 8);
         return valueAtOracleDecimals * 10 ** (8 - oracleDecimals);
+    }
+
+    function _validateOracleLiveness() internal view {
+        try oracle.latestRoundData() returns (
+            uint80 roundId, int256 answer, uint256, uint256 updatedAt, uint80 answeredInRound
+        ) {
+            if (answer <= 0 || answeredInRound < roundId || updatedAt == 0 || updatedAt > block.timestamp) {
+                revert InvalidPrice();
+            }
+        } catch {
+            revert InvalidPrice();
+        }
     }
 
     function _price() internal view returns (uint256) {

@@ -144,13 +144,6 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
-    "name": "approveEligibleAsset",
-    "inputs": [],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "assetDecimals",
     "inputs": [],
     "outputs": [
@@ -501,19 +494,6 @@ export const stonkLendAbi = [
         "name": "",
         "type": "address",
         "internalType": "contract IERC20"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "eligibleAssetApproved",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
       }
     ],
     "stateMutability": "view"
@@ -1699,31 +1679,6 @@ export const stonkLendAbi = [
   },
   {
     "type": "event",
-    "name": "EligibleAssetApproved",
-    "inputs": [
-      {
-        "name": "asset",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "oracle",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "marketId",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
     "name": "EmergencyMarketStateChanged",
     "inputs": [
       {
@@ -2169,11 +2124,6 @@ export const stonkLendAbi = [
   {
     "type": "error",
     "name": "NotRiskGovernance",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "OnlyAssetDiscoveryRegistry",
     "inputs": []
   },
   {

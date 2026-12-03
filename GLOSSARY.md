@@ -21,7 +21,7 @@ An issuer-backed token on Base representing a defined equity exposure and subjec
 _Avoid_: Stock token, synthetic stock
 
 **Eligible Asset**:
-A tokenized equity that has been discovered, approved by risk governance, paired with an acceptable oracle, and assigned market parameters.
+A Base B20 tokenized equity recorded from the Coinbase catalog with a validated Chainlink NAV feed. Cataloged assets are automatically eligible; governance does not approve each asset before activation.
 _Avoid_: Listed asset, supported token
 
 **Canonical Stablecoin**:
@@ -47,9 +47,9 @@ Debt remaining after an impaired or failed liquidation cannot recover enough val
 _Avoid_: Liquidation loss, unpaid loan
 
 **Risk Governance**:
-The governed, timelocked authority that approves eligible assets, configures bounded market parameters, and coordinates recovery or emergency actions.
+The governed, timelocked authority that configures bounded market parameters, coordinates impairment and recovery, upgrades market proxies, and can emergency-revoke an asset.
 _Avoid_: Owner, administrator
 
 **Asset Discovery**:
-The off-chain process of finding Coinbase-issued tokenized-equity records through the Base Tokenized Stocks API; discovery does not make an asset eligible.
+The catalog-backed process of recording Coinbase Base B20 tokenized-equity records and their Chainlink NAV feeds onchain. A recorded catalog entry is automatically eligible for permissionless one-transaction market activation; governance can add newly listed assets and revoke unsafe assets.
 _Avoid_: Asset registration, allowlisting

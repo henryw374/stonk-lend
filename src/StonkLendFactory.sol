@@ -46,13 +46,13 @@ contract StonkLendFactory {
         ) {
             revert InvalidMarket();
         }
-        if (IMarketRegistry(registry).riskGovernance() != msg.sender) {
+        address riskGovernance = IMarketRegistry(registry).riskGovernance();
+        if (msg.sender != registry && msg.sender != riskGovernance) {
             revert NotRiskGovernance();
         }
 
         bytes32 salt = marketSalt(asset, stablecoin);
         if (marketOf[salt] != address(0)) revert MarketAlreadyDeployed();
-        address riskGovernance = IMarketRegistry(registry).riskGovernance();
         bytes memory initData =
             abi.encodeCall(StonkLend.initialize, (asset, stablecoin, oracle, registry, riskGovernance));
         market = address(new ERC1967Proxy{salt: salt}(implementation, initData));

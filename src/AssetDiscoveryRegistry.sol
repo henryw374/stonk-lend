@@ -7,21 +7,23 @@ interface IIsolatedMarket {
     function eligibleAsset() external view returns (address);
     function canonicalStablecoin() external view returns (address);
     function oracle() external view returns (address);
-    function eligibleAssetApproved() external view returns (bool);
     function assetDiscoveryRegistry() external view returns (address);
     function riskGovernance() external view returns (address);
-    function approveEligibleAsset() external;
 }
 
-/// @notice On-chain record of off-chain Asset Discovery and governed eligibility.
-/// Discovery metadata is informational; only an approved and activated record is
-/// an Eligible Asset with an Isolated Market.
+interface IStonkLendFactory {
+    function deployMarket(address asset, address stablecoin, address oracle, address registry)
+        external
+        returns (address market);
+}
+
+/// @notice Onchain catalog and lifecycle registry for Base B20 tokenized equities.
+/// Any cataloged Base B20 asset paired with its Chainlink NAV feed is automatically
+/// eligible and can be permissionlessly deployed and activated on user request.
 contract AssetDiscoveryRegistry {
     enum AssetStatus {
         Unknown,
-        Discovered,
-        PendingReview,
-        Approved,
+        Eligible,
         Active,
         Revoked,
         Impaired
@@ -36,8 +38,20 @@ contract AssetDiscoveryRegistry {
         uint256 discoveredAt;
     }
 
+    struct DiscoveryInput {
+        bytes32 discoveryId;
+        address asset;
+        address oracle;
+        string symbol;
+        string name;
+        string metadataUri;
+    }
+
     address public immutable riskGovernance;
     uint256 public immutable governanceDelay;
+    address public immutable canonicalStablecoin;
+    address public factory;
+
     mapping(bytes32 => DiscoveryRecord) public discoveryRecords;
     mapping(address => bytes32) public discoveryIdOf;
     mapping(address => AssetStatus) public assetStatus;
@@ -45,28 +59,26 @@ contract AssetDiscoveryRegistry {
     mapping(address => address) public marketOf;
     mapping(address => AssetStatus) public marketStatus;
 
-    struct PendingApproval {
-        address oracle;
-        uint256 eta;
-        bool exists;
-    }
-
     struct PendingRevocation {
         bytes32 reason;
         uint256 eta;
         bool exists;
     }
-    mapping(address => PendingApproval) public pendingApprovals;
+
     mapping(address => PendingRevocation) public pendingRevocations;
-    address public immutable canonicalStablecoin;
+    address[] private catalogedAssets;
     address[] private activatedAssets;
     address[] private activatedMarkets;
 
+    event FactoryUpdated(address indexed factory);
     event AssetDiscovered(
-        bytes32 indexed discoveryId, address indexed asset, string symbol, string name, string metadataUri
+        bytes32 indexed discoveryId,
+        address indexed asset,
+        address indexed oracle,
+        string symbol,
+        string name,
+        string metadataUri
     );
-    event AssetReviewStatusChanged(address indexed asset, AssetStatus indexed status);
-    event EligibleAssetApproved(address indexed asset, address indexed oracle);
     event MarketActivated(address indexed asset, address indexed market);
     event EligibleAssetRevoked(address indexed asset, bytes32 indexed reason);
 
@@ -91,15 +103,44 @@ contract AssetDiscoveryRegistry {
         _;
     }
 
-    /// @notice Import an Asset Discovery candidate. This never approves collateral.
+    function setFactory(address factory_) external onlyRiskGovernance {
+        if (factory_ == address(0)) revert InvalidMarket();
+        factory = factory_;
+        emit FactoryUpdated(factory_);
+    }
+
+    /// @notice Register a Base B20 asset and its Chainlink NAV feed.
+    /// Cataloged assets are immediately eligible for permissionless market activation.
     function recordDiscovery(
         bytes32 discoveryId,
         address asset,
+        address oracle_,
         string calldata symbol,
         string calldata name,
         string calldata metadataUri
-    ) external {
-        if (discoveryId == bytes32(0) || asset == address(0) || bytes(symbol).length == 0) {
+    ) external onlyRiskGovernance {
+        _recordDiscovery(discoveryId, asset, oracle_, symbol, name, metadataUri);
+    }
+
+    /// @notice Batch-register Base B20 catalog entries with their Chainlink NAV feeds.
+    function recordDiscoveryBatch(DiscoveryInput[] calldata entries) external onlyRiskGovernance {
+        for (uint256 i; i < entries.length; ++i) {
+            DiscoveryInput calldata entry = entries[i];
+            _recordDiscovery(
+                entry.discoveryId, entry.asset, entry.oracle, entry.symbol, entry.name, entry.metadataUri
+            );
+        }
+    }
+
+    function _recordDiscovery(
+        bytes32 discoveryId,
+        address asset,
+        address oracle_,
+        string calldata symbol,
+        string calldata name,
+        string calldata metadataUri
+    ) internal {
+        if (discoveryId == bytes32(0) || asset == address(0) || oracle_ == address(0) || bytes(symbol).length == 0) {
             revert InvalidDiscovery();
         }
         if (discoveryRecords[discoveryId].asset != address(0) || discoveryIdOf[asset] != bytes32(0)) {
@@ -110,65 +151,83 @@ contract AssetDiscoveryRegistry {
         if (!metadataCallSucceeded || metadataResult.length < 32 || abi.decode(metadataResult, (uint8)) > 36) {
             revert InvalidDiscovery();
         }
+        if (_oracleDecimals(oracle_) > 36) revert InvalidMarket();
+
         discoveryRecords[discoveryId] = DiscoveryRecord(discoveryId, asset, symbol, name, metadataUri, block.timestamp);
         discoveryIdOf[asset] = discoveryId;
-        assetStatus[asset] = AssetStatus.Discovered;
-        emit AssetDiscovered(discoveryId, asset, symbol, name, metadataUri);
+        oracleOf[asset] = oracle_;
+        assetStatus[asset] = AssetStatus.Eligible;
+        catalogedAssets.push(asset);
+        emit AssetDiscovered(discoveryId, asset, oracle_, symbol, name, metadataUri);
     }
 
-    function setReviewStatus(address asset, AssetStatus status) external onlyRiskGovernance {
-        if (discoveryIdOf[asset] == bytes32(0) || status != AssetStatus.PendingReview) {
-            revert InvalidStatus();
-        }
-        if (assetStatus[asset] != AssetStatus.Discovered) revert InvalidStatus();
-        assetStatus[asset] = status;
-        emit AssetReviewStatusChanged(asset, status);
+    /// @notice Permissionlessly deploy and activate an Isolated Market for any eligible catalog asset.
+    function activateMarket(address asset) external returns (address market) {
+        if (assetStatus[asset] != AssetStatus.Eligible || factory == address(0)) revert InvalidMarket();
+        if (marketOf[asset] != address(0)) revert DuplicateMarket();
+        assetStatus[asset] = AssetStatus.Active;
+        market = IStonkLendFactory(factory).deployMarket(asset, canonicalStablecoin, oracleOf[asset], address(this));
+        _attachValidatedMarket(asset, market);
     }
 
-    /// @notice Governance approval is distinct from discovery and activation.
-    function approveAsset(address asset, address oracle_) external onlyRiskGovernance {
-        if (discoveryIdOf[asset] == bytes32(0)) revert UnknownAsset();
-        if (assetStatus[asset] != AssetStatus.Discovered && assetStatus[asset] != AssetStatus.PendingReview) {
-            revert InvalidStatus();
-        }
-        if (oracle_ == address(0)) revert InvalidMarket();
-        uint8 oracleDecimals = _oracleDecimals(oracle_);
-        if (oracleDecimals > 36) revert InvalidMarket();
-        pendingApprovals[asset] = PendingApproval(oracle_, block.timestamp + governanceDelay, true);
-    }
-
-    function executeAssetApproval(address asset) external onlyRiskGovernance {
-        PendingApproval memory pending = pendingApprovals[asset];
-        if (!pending.exists) revert InvalidStatus();
-        if (block.timestamp < pending.eta) revert TimelockNotExpired(pending.eta);
-        oracleOf[asset] = pending.oracle;
-        assetStatus[asset] = AssetStatus.Approved;
-        delete pendingApprovals[asset];
-        emit EligibleAssetApproved(asset, pending.oracle);
-    }
-
-    /// @notice Attach exactly one already-created isolated market to an approval.
-    function activateMarket(address asset, address market) external onlyRiskGovernance {
-        if (assetStatus[asset] != AssetStatus.Approved || market == address(0)) revert InvalidMarket();
+    /// @notice Governance helper to attach an already-deployed Isolated Market to an eligible asset.
+    function attachMarket(address asset, address market) external onlyRiskGovernance {
+        if (assetStatus[asset] != AssetStatus.Eligible || market == address(0)) revert InvalidMarket();
         if (marketOf[asset] != address(0) || marketStatus[market] != AssetStatus.Unknown) {
             revert DuplicateMarket();
         }
+        assetStatus[asset] = AssetStatus.Active;
+        _attachValidatedMarket(asset, market);
+    }
+
+    function _attachValidatedMarket(address asset, address market) internal {
         IIsolatedMarket isolatedMarket = IIsolatedMarket(market);
         if (
             isolatedMarket.eligibleAsset() != asset || isolatedMarket.canonicalStablecoin() != canonicalStablecoin
                 || isolatedMarket.oracle() != oracleOf[asset]
                 || isolatedMarket.assetDiscoveryRegistry() != address(this)
-                || isolatedMarket.riskGovernance() != riskGovernance || isolatedMarket.eligibleAssetApproved()
+                || isolatedMarket.riskGovernance() != riskGovernance
         ) {
             revert InvalidMarket();
         }
-        isolatedMarket.approveEligibleAsset();
         marketOf[asset] = market;
         marketStatus[market] = AssetStatus.Active;
         assetStatus[asset] = AssetStatus.Active;
         activatedAssets.push(asset);
         activatedMarkets.push(market);
         emit MarketActivated(asset, market);
+    }
+
+    /// @notice Return the full catalog of Base B20 assets and their current market bindings.
+    function getCatalog()
+        external
+        view
+        returns (
+            address[] memory assets,
+            string[] memory symbols,
+            string[] memory names,
+            address[] memory oracles,
+            address[] memory markets,
+            AssetStatus[] memory statuses
+        )
+    {
+        uint256 count = catalogedAssets.length;
+        assets = new address[](count);
+        symbols = new string[](count);
+        names = new string[](count);
+        oracles = new address[](count);
+        markets = new address[](count);
+        statuses = new AssetStatus[](count);
+        for (uint256 i; i < count; ++i) {
+            address asset = catalogedAssets[i];
+            DiscoveryRecord storage record = discoveryRecords[discoveryIdOf[asset]];
+            assets[i] = asset;
+            symbols[i] = record.symbol;
+            names[i] = record.name;
+            oracles[i] = oracleOf[asset];
+            markets[i] = marketOf[asset];
+            statuses[i] = assetStatus[asset];
+        }
     }
 
     /// @notice Return the currently active asset/market pairs for a selector.
@@ -193,7 +252,7 @@ contract AssetDiscoveryRegistry {
     /// @notice Revocation stops new registry-based market access but never
     /// deletes a market or confiscates existing positions.
     function revokeAsset(address asset, bytes32 reason) external onlyRiskGovernance {
-        if (assetStatus[asset] != AssetStatus.Active && assetStatus[asset] != AssetStatus.Approved) {
+        if (assetStatus[asset] != AssetStatus.Active && assetStatus[asset] != AssetStatus.Eligible) {
             revert InvalidStatus();
         }
         pendingRevocations[asset] = PendingRevocation(reason, block.timestamp + governanceDelay, true);
@@ -210,7 +269,8 @@ contract AssetDiscoveryRegistry {
     }
 
     function isEligibleAsset(address asset) public view returns (bool) {
-        return assetStatus[asset] == AssetStatus.Active && marketOf[asset] != address(0);
+        AssetStatus status = assetStatus[asset];
+        return status == AssetStatus.Eligible || status == AssetStatus.Active;
     }
 
     function isEligibleMarket(address market) public view returns (bool) {
