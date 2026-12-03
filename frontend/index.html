@@ -49,7 +49,6 @@
           <h2 id="market-heading">Isolated Market</h2>
           <p class="sub">Each market contains one eligible tokenized equity and the canonical stablecoin.</p>
         </div>
-        <label class="market-picker">Market <select id="market-select" hidden></select></label>
         <div class="role-switcher" role="group" aria-label="Product view">
           <button class="role-button active" type="button" data-role="borrower">Borrower</button>
           <button class="role-button" type="button" data-role="liquidity">Liquidity Provider</button>
@@ -128,6 +127,7 @@
               <label>USDC to supply <input id="in-supply" type="number" min="0" step="any" placeholder="1000" /></label>
               <button id="btn-supply" class="button button-primary" type="button">Supply liquidity</button>
             </div>
+            <p class="sub supply-capacity" id="supply-capacity">Connect a wallet to see how much USDC you can supply.</p>
             <div class="action-card">
               <label>USDC to withdraw <input id="in-withdraw-liquidity" type="number" min="0" step="any" placeholder="1000" /></label>
               <button id="btn-withdraw-liquidity" class="button" type="button">Withdraw liquidity</button>
@@ -137,9 +137,13 @@
           <section class="panel" data-view="borrower" hidden>
             <div class="section-heading"><div><span class="eyebrow">BORROWER ACTIONS</span><h2>Manage borrowing</h2></div></div>
             <div class="action-card"><label>Collateral amount <input id="in-deposit" type="number" min="0" step="any" placeholder="10" /></label><input id="in-deposit-token" type="hidden" /><button id="btn-deposit" class="button button-primary" type="button">Deposit collateral</button></div>
+            <p class="sub action-capacity" id="deposit-capacity">Connect a wallet to see your available collateral.</p>
             <div class="action-card"><label>USDC to borrow <input id="in-borrow" type="number" min="0" step="any" placeholder="500" /></label><button id="btn-borrow" class="button button-primary" type="button">Borrow USDC</button></div>
+            <p class="sub borrow-capacity" id="borrow-capacity">Connect a wallet to see how much you can borrow.</p>
             <div class="action-card"><label>USDC to repay <input id="in-repay" type="number" min="0" step="any" placeholder="500" /></label><button id="btn-repay" class="button" type="button">Repay</button><button id="btn-repay-all" class="button button-quiet" type="button">Repay all</button></div>
+            <p class="sub action-capacity" id="repay-capacity">Connect a wallet to see your outstanding debt.</p>
             <div class="action-card"><label>Collateral amount <input id="in-withdraw" type="number" min="0" step="any" placeholder="10" /></label><input id="in-withdraw-token" type="hidden" /><button id="btn-withdraw" class="button" type="button">Withdraw collateral</button></div>
+            <p class="sub action-capacity" id="withdraw-capacity">Connect a wallet to see how much collateral can be withdrawn.</p>
           </section>
 
           <section id="auction" class="panel" data-view="liquidity" hidden>

@@ -22,8 +22,6 @@ button { cursor: pointer; }
 .context-bar { margin: 28px 0; padding: 22px 24px; background: #183229; color: #f3f8f2; border-radius: 16px; }
 .context-bar h2 { margin: 4px 0; }
 .context-bar .sub { color: #c0d0c3; }
-.market-picker { display: grid; gap: 6px; font-size: .8rem; color: #c0d0c3; }
-.market-picker select { min-width: 180px; }
 .role-switcher { display: flex; gap: 4px; padding: 4px; background: #26483b; border-radius: 10px; }
 .role-button { border: 0; border-radius: 7px; color: #c0d0c3; background: transparent; padding: 9px 13px; }
 .role-button.active { color: #183229; background: #d7ed9b; font-weight: 700; }
@@ -43,6 +41,10 @@ h2, h3 { margin: 2px 0 0; letter-spacing: -.025em; }
 h2 { font-size: 1.25rem; }
 h3 { font-size: 1rem; }
 .sub { color: #657369; font-size: .9rem; line-height: 1.55; }
+.borrow-capacity { margin: 10px 0 0; }
+.action-capacity { margin: 10px 0 0; }
+.supply-capacity { margin: 10px 0 0; }
+.capacity-limited { color: #9a6a13; font-weight: 650; }
 .notice { margin-top: 16px; padding: 11px 14px; border-radius: 9px; font-size: .88rem; overflow-wrap: anywhere; }
 .notice:empty { display: none; }
 .notice-info { color: #365447; background: #e8f1e7; }
@@ -62,6 +64,7 @@ dd { margin: 0; text-align: right; font-size: .86rem; font-weight: 650; overflow
 .action-card { justify-content: space-between; padding: 13px; background: #f7f9f6; border-radius: 9px; }
 label { display: flex; align-items: center; gap: 8px; color: #526056; font-size: .86rem; }
 input, select { min-width: 0; padding: 9px 10px; color: #17211b; border: 1px solid #cad6c9; border-radius: 7px; background: #fff; }
+input.input-invalid { border-color: #c62828; background: #fff2f0; box-shadow: 0 0 0 2px rgba(198, 40, 40, .12); }
 input[type="number"] { width: 130px; }
 input[type="text"] { width: min(260px, 100%); }
 .button { border: 1px solid #bdcdbd; border-radius: 7px; padding: 9px 13px; color: #254537; background: #fff; }

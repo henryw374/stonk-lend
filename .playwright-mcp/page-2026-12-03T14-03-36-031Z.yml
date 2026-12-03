@@ -1,0 +1,192 @@
+- main [ref=e2]:
+  - generic [ref=e3]:
+    - generic [ref=e4]:
+      - text: LOCAL BASE FORK
+      - heading "stonk-lend" [level=1] [ref=e5]
+    - generic [ref=e6]:
+      - generic [ref=e7]:
+        - generic [ref=e8]: Asset Discovery
+        - strong [ref=e9]: Connecting…
+      - generic [ref=e10]:
+        - generic [ref=e11]: Wallet
+        - strong [ref=e12]: Not connected
+      - button "Connect wallet" [ref=e13] [cursor=pointer]
+  - generic [ref=e14]:
+    - text: Configure the RPC URL and registry address in
+    - code [ref=e15]: frontend/.env
+    - text: ", then run"
+    - code [ref=e16]: npm run dev
+    - text: .
+  - generic [ref=e17]:
+    - generic [ref=e18]:
+      - generic [ref=e19]:
+        - text: WALLET & ELIGIBLE MARKETS
+        - heading "Choose a B20 market" [level=2] [ref=e20]
+      - generic [ref=e21]:
+        - generic [ref=e22]: —
+        - text: · USDC
+        - generic [ref=e23]: —
+    - paragraph [ref=e24]: Cataloged Base B20 assets are eligible without governance approval. Activate a market for any held stock—or browse the catalog to supply USDC.
+    - paragraph [ref=e26]: Connect a wallet to scan balances, or configure the registry to browse the catalog.
+  - generic [ref=e27]:
+    - generic [ref=e28]:
+      - text: CURRENT MARKET
+      - heading "Isolated Market" [level=2] [ref=e29]
+      - paragraph [ref=e30]: Each market contains one eligible tokenized equity and the canonical stablecoin.
+    - generic [ref=e31]: Market
+    - group "Product view" [ref=e32]:
+      - button "Borrower" [pressed] [ref=e33] [cursor=pointer]
+      - button "Liquidity Provider" [ref=e34] [cursor=pointer]
+  - generic [ref=e35]:
+    - generic [ref=e36]:
+      - generic [ref=e37]:
+        - text: RISK STATE
+        - heading "Market safety" [level=2] [ref=e38]
+      - strong [ref=e39]: —
+    - generic [ref=e40]:
+      - generic [ref=e41]:
+        - generic [ref=e42]: Impairment reason
+        - strong [ref=e43]: —
+      - generic [ref=e44]:
+        - generic [ref=e45]: Bad Debt
+        - strong [ref=e46]: —
+      - generic [ref=e47]:
+        - generic [ref=e48]: Recovery remaining
+        - strong [ref=e49]: —
+    - paragraph [ref=e50]: —
+    - generic [ref=e51]:
+      - generic [ref=e52]:
+        - text: USDC recovery contribution
+        - spinbutton "USDC recovery contribution" [ref=e53]
+      - button "Cover Bad Debt" [ref=e54] [cursor=pointer]
+  - generic [ref=e55]:
+    - generic [ref=e56]:
+      - generic [ref=e57]:
+        - generic [ref=e58]:
+          - generic [ref=e59]:
+            - text: DISCOVERY
+            - heading "Asset eligibility" [level=2] [ref=e60]
+          - generic [ref=e61]: Informational
+        - paragraph [ref=e62]: Coinbase catalog entries are automatically eligible. Risk Governance retains control of risk parameters, impairment, upgrades, and emergency revocation.
+        - generic [ref=e63]:
+          - generic [ref=e64]:
+            - term [ref=e65]: Discovery record
+            - definition [ref=e66]: —
+          - generic [ref=e67]:
+            - term [ref=e68]: Lifecycle
+            - definition [ref=e69]: —
+          - generic [ref=e70]:
+            - term [ref=e71]: Chainlink NAV feed
+            - definition [ref=e72]: —
+          - generic [ref=e73]:
+            - term [ref=e74]: Isolated Market
+            - definition [ref=e75]: —
+      - generic [ref=e76]:
+        - generic [ref=e78]:
+          - text: MARKET OVERVIEW
+          - heading "Market metrics" [level=2] [ref=e79]
+        - generic [ref=e80]:
+          - generic [ref=e81]:
+            - term [ref=e82]: Collateral
+            - definition [ref=e83]: —
+          - generic [ref=e84]:
+            - term [ref=e85]: Asset price
+            - definition [ref=e86]: —
+          - generic [ref=e87]:
+            - term [ref=e88]: Max LTV
+            - definition [ref=e89]: —
+          - generic [ref=e90]:
+            - term [ref=e91]: Liquidation threshold
+            - definition [ref=e92]: —
+          - generic [ref=e93]:
+            - term [ref=e94]: Interest rate
+            - definition [ref=e95]: —
+          - generic [ref=e96]:
+            - term [ref=e97]: Available liquidity
+            - definition [ref=e98]: —
+          - generic [ref=e99]:
+            - term [ref=e100]: Utilization
+            - definition [ref=e101]: —
+          - generic [ref=e102]:
+            - term [ref=e103]: Current borrow rate
+            - definition [ref=e104]: —
+      - generic [ref=e105]:
+        - generic [ref=e106]:
+          - generic [ref=e107]:
+            - text: BORROWER
+            - heading "Your position" [level=2] [ref=e108]
+          - generic [ref=e109]: —
+        - generic [ref=e110]:
+          - generic [ref=e111]:
+            - generic [ref=e112]: Collateral value
+            - strong [ref=e113]: —
+          - generic [ref=e114]:
+            - generic [ref=e115]: Total owed
+            - strong [ref=e116]: —
+          - generic [ref=e117]:
+            - generic [ref=e118]: Available to borrow
+            - strong [ref=e119]: —
+          - generic [ref=e120]:
+            - generic [ref=e121]: Liquidation price
+            - strong [ref=e122]: —
+        - generic [ref=e123]:
+          - generic [ref=e124]:
+            - term [ref=e125]: Eligible asset deposited
+            - definition [ref=e126]: —
+          - generic [ref=e127]:
+            - term [ref=e128]: Debt principal
+            - definition [ref=e129]: —
+          - generic [ref=e130]:
+            - term [ref=e131]: Interest accrued
+            - definition [ref=e132]: —
+        - paragraph [ref=e134]: Connect a wallet to view your health factor.
+      - generic [ref=e135]:
+        - generic [ref=e137]:
+          - text: BORROWER ACTIONS
+          - heading "Manage borrowing" [level=2] [ref=e138]
+        - generic [ref=e139]:
+          - generic [ref=e140]:
+            - text: Collateral amount
+            - spinbutton "Collateral amount" [ref=e141]
+          - button "Deposit collateral" [ref=e142] [cursor=pointer]
+        - generic [ref=e143]:
+          - generic [ref=e144]:
+            - text: USDC to borrow
+            - spinbutton "USDC to borrow" [ref=e145]
+          - button "Borrow USDC" [ref=e146] [cursor=pointer]
+        - generic [ref=e147]:
+          - generic [ref=e148]:
+            - text: USDC to repay
+            - spinbutton "USDC to repay" [ref=e149]
+          - button "Repay" [ref=e150] [cursor=pointer]
+          - button "Repay all" [ref=e151] [cursor=pointer]
+        - generic [ref=e152]:
+          - generic [ref=e153]:
+            - text: Collateral amount
+            - spinbutton "Collateral amount" [ref=e154]
+          - button "Withdraw collateral" [ref=e155] [cursor=pointer]
+    - complementary [ref=e156]:
+      - generic [ref=e157]:
+        - generic [ref=e159]:
+          - text: GOVERNANCE
+          - heading "Risk controls" [level=2] [ref=e160]
+        - generic [ref=e161]:
+          - generic [ref=e162]:
+            - term [ref=e163]: Authority
+            - definition [ref=e164]: —
+          - generic [ref=e165]:
+            - term [ref=e166]: Market state
+            - definition [ref=e167]: —
+          - generic [ref=e168]:
+            - term [ref=e169]: Impairment reason
+            - definition [ref=e170]: —
+          - generic [ref=e171]:
+            - term [ref=e172]: Timelock delay
+            - definition [ref=e173]: —
+          - generic [ref=e174]:
+            - term [ref=e175]: Pending max LTV
+            - definition [ref=e176]: —
+      - generic [ref=e177]:
+        - heading "How this works" [level=3] [ref=e178]
+        - paragraph [ref=e179]: Borrowers pledge eligible tokenized equity for a stablecoin loan. Liquidity Providers supply USDC to one isolated market and receive a pro-rata claim.
+        - paragraph [ref=e180]: The Coinbase catalog makes Base B20 assets automatically eligible. Risk Governance controls parameters, impairment, upgrades, recovery, and emergency revocation.

@@ -29,7 +29,7 @@ type CatalogEntry = {
   name: string;
   oracle: Address;
   market: Address;
-  status: bigint;
+  status: number;
   decimals: number;
 };
 let marketConfigs: MarketConfig[] = [];
@@ -40,6 +40,8 @@ let stockAddress: Address | undefined;
 let usdcAddress: Address | undefined;
 let assetDecimals = 18;
 let stablecoinDecimals = 6;
+let walletUsdcBalance = 0n;
+let manageLimits = { deposit: 0n, borrow: 0n, repay: 0n, withdraw: 0n };
 
 const status = document.getElementById("status")!;
 const txEl = document.getElementById("tx")!;
@@ -71,9 +73,130 @@ function usd6(v: bigint): string {
   return `$${Number(formatUnits(v, stablecoinDecimals)).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 }
 
+function valueInStablecoin(amount: bigint, price: bigint, oracleDecimals: number): bigint {
+  if (amount === 0n || price === 0n) return 0n;
+  let valueAtOracleDecimals = (amount * price) / (10n ** BigInt(assetDecimals));
+  if (oracleDecimals > 8) {
+    valueAtOracleDecimals /= 10n ** BigInt(oracleDecimals - 8);
+  } else {
+    valueAtOracleDecimals *= 10n ** BigInt(8 - oracleDecimals);
+  }
+  return (valueAtOracleDecimals * (10n ** BigInt(stablecoinDecimals))) / 10n ** 8n;
+}
+
 function hfText(hf: bigint): string {
   if (hf === MAX_UINT) return "∞ (no debt)";
   return (Number(hf) / 1e18).toFixed(2);
+}
+
+function updateSupplyCapacity() {
+  const note = document.getElementById("supply-capacity")!;
+  const input = document.getElementById("in-supply") as HTMLInputElement;
+  note.classList.remove("capacity-limited");
+  if (!account) {
+    note.textContent = "Connect a wallet to see how much USDC you can supply.";
+    return;
+  }
+  const raw = input.value.trim();
+  if (!raw) {
+    note.textContent = `Maximum available to supply: ${usd6(walletUsdcBalance)}.`;
+    return;
+  }
+  try {
+    const entered = parseUnits(raw, stablecoinDecimals);
+    if (entered > walletUsdcBalance) {
+      note.textContent = `Maximum available to supply: ${usd6(walletUsdcBalance)}. Insufficient USDC by ${usd6(entered - walletUsdcBalance)}.`;
+      note.classList.add("capacity-limited");
+    } else {
+      note.textContent = `Maximum available to supply: ${usd6(walletUsdcBalance)}. Remaining after supply: ${usd6(walletUsdcBalance - entered)}.`;
+    }
+  } catch {
+    note.textContent = `Maximum available to supply: ${usd6(walletUsdcBalance)}.`;
+  }
+}
+
+function valueInUsd8(amount: bigint, price: bigint, oracleDecimals: number): bigint {
+  if (amount === 0n || price === 0n) return 0n;
+  const valueAtOracleDecimals = (amount * price) / (10n ** BigInt(assetDecimals));
+  if (oracleDecimals > 8) {
+    return valueAtOracleDecimals / (10n ** BigInt(oracleDecimals - 8));
+  }
+  return valueAtOracleDecimals * (10n ** BigInt(8 - oracleDecimals));
+}
+
+function maxSafeWithdrawal(collateral: bigint, debt: bigint, threshold: bigint, price: bigint, oracleDecimals: number): bigint {
+  if (collateral === 0n || debt === 0n || price === 0n) return collateral;
+  let low = 0n;
+  let high = collateral;
+  const requiredValue = debt * 100n * 10_000n;
+  while (low < high) {
+    const candidate = (low + high + 1n) / 2n;
+    const remaining = collateral - candidate;
+    if (valueInUsd8(remaining, price, oracleDecimals) * threshold >= requiredValue) {
+      low = candidate;
+    } else {
+      high = candidate - 1n;
+    }
+  }
+  return low;
+}
+
+function updateActionCapacity(
+  inputId: string,
+  noteId: string,
+  decimals: number,
+  maximum: bigint,
+  label: string,
+) {
+  const note = document.getElementById(noteId)!;
+  const input = document.getElementById(inputId) as HTMLInputElement;
+  note.classList.remove("capacity-limited");
+  input.classList.remove("input-invalid");
+  if (!account) {
+    note.textContent = `Connect a wallet to see the maximum ${label}.`;
+    return;
+  }
+  const maximumText = formatUnits(maximum, decimals);
+  const raw = input.value.trim();
+  if (!raw) {
+    note.textContent = `Maximum ${label}: ${maximumText}.`;
+    return;
+  }
+  try {
+    const entered = parseUnits(raw, decimals);
+    if (entered > maximum) {
+      note.textContent = `Maximum ${label}: ${maximumText}. Entered amount exceeds the limit.`;
+      note.classList.add("capacity-limited");
+      input.classList.add("input-invalid");
+    } else {
+      note.textContent = `Maximum ${label}: ${maximumText}.`;
+    }
+  } catch {
+    note.textContent = `Maximum ${label}: ${maximumText}.`;
+  }
+}
+
+function updateBorrowInputState() {
+  const note = document.getElementById("borrow-capacity")!;
+  const input = document.getElementById("in-borrow") as HTMLInputElement;
+  note.classList.remove("capacity-limited");
+  input.classList.remove("input-invalid");
+  if (!account || !input.value.trim()) return;
+  try {
+    if (parseUnits(input.value.trim(), stablecoinDecimals) > manageLimits.borrow) {
+      note.classList.add("capacity-limited");
+      input.classList.add("input-invalid");
+    }
+  } catch {
+    // The amount validator reports malformed input when the action is submitted.
+  }
+}
+
+function updateManageBorrowingCapacity() {
+  updateActionCapacity("in-deposit", "deposit-capacity", assetDecimals, manageLimits.deposit, "deposit");
+  updateActionCapacity("in-repay", "repay-capacity", stablecoinDecimals, manageLimits.repay, "repay");
+  updateActionCapacity("in-withdraw", "withdraw-capacity", assetDecimals, manageLimits.withdraw, "withdraw");
+  updateBorrowInputState();
 }
 
 function governanceState(state: bigint): string {
@@ -91,7 +214,7 @@ function impairmentText(reason: bigint): string {
   ][Number(reason)] ?? "Unknown impairment";
 }
 
-function assetStatusText(status: bigint, impaired: boolean): string {
+function assetStatusText(status: bigint | number, impaired: boolean): string {
   if (impaired) return "Impaired";
   return ["Unknown", "Eligible", "Active", "Revoked", "Impaired"][Number(status)] ?? "Unknown";
 }
@@ -147,8 +270,8 @@ async function renderCatalog(
     balanceEl.className = "catalog-balance";
     balanceEl.textContent = account ? `${formatUnits(balance, entry.decimals)} ${entry.symbol}` : "Connect wallet";
     const action = document.createElement("button");
-    const active = entry.status === 2n && !zeroAddress(entry.market);
-    const canActivate = entry.status === 1n && zeroAddress(entry.market);
+    const active = entry.status === 2 && !zeroAddress(entry.market);
+    const canActivate = entry.status === 1 && zeroAddress(entry.market);
     action.className = "button " + (canActivate ? "button-primary" : "");
     action.type = "button";
     action.textContent = canActivate ? "Activate market" : active ? "Open market" : assetStatusText(entry.status, false);
@@ -194,7 +317,7 @@ async function load() {
   if (catalogEntries.length === 0 && registryAddress) {
     try {
       const [assets, symbols, names, oracles, markets, statuses] =
-        await read<[Address[], string[], string[], Address[], Address[], bigint[]]>(
+        await read<[Address[], string[], string[], Address[], Address[], number[]]>(
           registryAddress, assetDiscoveryRegistryAbi, "getCatalog",
         );
       catalogEntries = await Promise.all(assets.map(async (asset, index) => ({
@@ -207,7 +330,7 @@ async function load() {
         decimals: await read<number>(asset, mockUsdcAbi, "decimals"),
       })));
       marketConfigs = await Promise.all(
-        catalogEntries.filter((entry) => entry.status === 2n && !zeroAddress(entry.market)).map(async (entry) => ({
+        catalogEntries.filter((entry) => entry.status === 2 && !zeroAddress(entry.market)).map(async (entry) => ({
           lend: entry.market,
           asset: entry.asset,
           stablecoin: await read<Address>(entry.market, stonkLendAbi, "canonicalStablecoin"),
@@ -248,17 +371,7 @@ async function load() {
     read<number>(stockAddress, mockUsdcAbi, "decimals"),
     read<number>(usdcAddress, mockUsdcAbi, "decimals"),
   ]);
-  const marketSelect = document.getElementById("market-select") as HTMLSelectElement;
-  marketSelect.replaceChildren(...marketConfigs.map((market, index) => {
-    const option = document.createElement("option");
-    option.value = String(index);
-    option.textContent = `Market ${index + 1} — ${market.asset.slice(0, 6)}…${market.asset.slice(-4)}`;
-    option.selected = index === selectedMarketIndex;
-    return option;
-  }));
-  marketSelect.hidden = marketConfigs.length < 2;
-
-  const [marketStatus, governance, delay, pendingLtv, maxLtv, threshold, annualRate, governanceReason, badDebt, recoveryStatus] = await Promise.all([
+  const [marketStatus, governance, delay, pendingLtv, maxLtv, threshold, annualRate, governanceReason, badDebt, recoveryStatus, oracleDecimals] = await Promise.all([
     read<[bigint, bigint, boolean, boolean]>(lendAddress, stonkLendAbi, "getMarketStatus"),
     read<Address>(lendAddress, stonkLendAbi, "riskGovernance"),
     read<bigint>(lendAddress, stonkLendAbi, "governanceDelay"),
@@ -269,6 +382,7 @@ async function load() {
     read<`0x${string}`>(lendAddress, stonkLendAbi, "governanceImpairmentReason"),
     read<bigint>(lendAddress, stonkLendAbi, "badDebt"),
     read<[bigint, bigint, bigint]>(lendAddress, stonkLendAbi, "badDebtRecoveryStatus"),
+    read<number>(lendAddress, stonkLendAbi, "oracleDecimals"),
   ]);
   const [state, reason, oracleHealthy, transfersLive] = marketStatus;
   const marketStateEl = document.getElementById("market-state")!;
@@ -334,6 +448,13 @@ async function load() {
     updateWalletControls();
     document.getElementById("position")!.hidden = true;
     document.getElementById("liquidity")!.hidden = true;
+    walletUsdcBalance = 0n;
+    manageLimits = { deposit: 0n, borrow: 0n, repay: 0n, withdraw: 0n };
+    updateManageBorrowingCapacity();
+    updateSupplyCapacity();
+    const borrowCapacity = document.getElementById("borrow-capacity")!;
+    borrowCapacity.textContent = "Connect a wallet to see how much you can borrow.";
+    borrowCapacity.classList.remove("capacity-limited");
     status.textContent = `Connected to ${lendAddress} on ${networkName()}. Connect a wallet to see your position.`;
     applyRoleView();
     return;
@@ -357,6 +478,7 @@ async function load() {
     read<bigint>(stockAddress, mockUsdcAbi, "balanceOf", [account]),
     read<bigint>(usdcAddress, mockUsdcAbi, "balanceOf", [account]),
   ]);
+  walletUsdcBalance = usdcBalance;
   const [claim, available] = await Promise.all([
     read<bigint>(lendAddress, stonkLendAbi, "liquidityClaim", [account]),
     read<bigint>(lendAddress, stonkLendAbi, "availableWithdrawal", [account]),
@@ -365,6 +487,16 @@ async function load() {
     lendAddress, stonkLendAbi, "getMarketPosition", [account],
   );
   const liqPrice = await read<bigint>(lendAddress, stonkLendAbi, "liquidationPrice", [account]);
+  const walletCollateralValue = valueInStablecoin(stockBalance, price, oracleDecimals);
+  const walletTheoreticalBorrow = (walletCollateralValue * maxLtv) / 10_000n;
+  const theoreticalAfterDeposit = maxBorrow + walletTheoreticalBorrow;
+  const borrowableNow = maxBorrow < liquidity ? maxBorrow : liquidity;
+  manageLimits = {
+    deposit: stockBalance,
+    borrow: borrowableNow,
+    repay: debt,
+    withdraw: maxSafeWithdrawal(stockCollateral, debt, threshold, price, oracleDecimals),
+  };
 
   set("p-collateral", `${formatUnits(stockCollateral, assetDecimals)} selected asset`);
   set("p-value", usd6(value));
@@ -376,6 +508,23 @@ async function load() {
   set("p-hf", hfText(hf));
   set("lp-claim", usd6(claim));
   set("lp-available", usd6(available));
+  updateManageBorrowingCapacity();
+  updateSupplyCapacity();
+  const borrowCapacity = document.getElementById("borrow-capacity")!;
+  if (stockCollateral === 0n) {
+    borrowCapacity.textContent =
+      `Available to borrow now: ${usd6(borrowableNow)}. Deposit the selected B20 asset first. ` +
+      `Your wallet balance could support up to ${usd6(walletTheoreticalBorrow)} after deposit.`;
+    borrowCapacity.classList.remove("capacity-limited");
+  } else {
+    const liquidityLimited = liquidity < maxBorrow;
+    borrowCapacity.textContent =
+      `Available to borrow: ${usd6(borrowableNow)}. ` +
+      `Deposited collateral supports ${usd6(maxBorrow)} more; wallet-held B20 could add up to ` +
+      `${usd6(walletTheoreticalBorrow)} after deposit (theoretical total ${usd6(theoreticalAfterDeposit)}).` +
+      (liquidityLimited ? ` Market liquidity currently limits borrowing to ${usd6(liquidity)}.` : "");
+    borrowCapacity.classList.toggle("capacity-limited", liquidityLimited);
+  }
   document.getElementById("liquidity")!.hidden = false;
   document.getElementById("position")!.hidden = false;
 
@@ -439,9 +588,10 @@ async function ensureAllowance(token: Address, amount: bigint) {
   })) as bigint;
   if (allowance < amount) {
     txEl.textContent = "Approving token spend…";
-    await wallet.writeContract({
+    const approvalHash = await wallet.writeContract({
       address: token, abi: mockUsdcAbi, functionName: "approve", args: [lendAddress!, MAX_UINT], account,
     });
+    await client.waitForTransactionReceipt({ hash: approvalHash });
   }
   return wallet;
 }
@@ -449,12 +599,18 @@ async function ensureAllowance(token: Address, amount: bigint) {
 async function writeLend(functionName: string, args: unknown[]) {
   if (!account || !lendAddress) throw new Error("Connect a wallet first.");
   const wallet = createWalletClient({ chain: appChain, transport: custom(window.ethereum) });
-  txEl.textContent = `Sending ${functionName}()…`;
-  const hash = await wallet.writeContract({
-    address: lendAddress, abi: stonkLendAbi, functionName: functionName as never, args: args as never, account,
+  const client = createPublicClient({ chain: appChain, transport: http(rpcUrl) });
+  const { request } = await client.simulateContract({
+    address: lendAddress,
+    abi: stonkLendAbi,
+    functionName: functionName as never,
+    args: args as never,
+    account,
   });
+  txEl.textContent = `Sending ${functionName}()…`;
+  const hash = await wallet.writeContract(request);
   txEl.textContent = `${functionName} sent — tx ${hash}. Refreshing…`;
-  await createPublicClient({ chain: appChain, transport: http(rpcUrl) }).waitForTransactionReceipt({ hash });
+  await client.waitForTransactionReceipt({ hash });
   await load();
 }
 
@@ -542,6 +698,10 @@ bind("btn-supply", async () => {
   await ensureAllowance(usdcAddress!, amt);
   await writeLend("supply", [amt]);
 });
+(document.getElementById("in-supply") as HTMLInputElement).addEventListener("input", updateSupplyCapacity);
+for (const id of ["in-deposit", "in-borrow", "in-repay", "in-withdraw"]) {
+  (document.getElementById(id) as HTMLInputElement).addEventListener("input", updateManageBorrowingCapacity);
+}
 bind("btn-withdraw-liquidity", async () => {
   await writeLend("withdrawLiquidity", [amount("in-withdraw-liquidity", stablecoinDecimals)]);
 });
@@ -665,13 +825,6 @@ document.querySelectorAll<HTMLButtonElement>(".role-button").forEach((button) =>
     localStorage.setItem("selectedRole", selectedRole);
     applyRoleView();
   });
-});
-
-(document.getElementById("market-select") as HTMLSelectElement).addEventListener("change", async (event) => {
-  selectedMarketIndex = Number((event.target as HTMLSelectElement).value);
-  localStorage.setItem("selectedMarket", marketConfigs[selectedMarketIndex].lend);
-  txEl.textContent = "Switched market. Refreshing market-local state…";
-  await load();
 });
 
 declare global {
