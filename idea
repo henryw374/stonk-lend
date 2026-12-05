@@ -1,4 +1,0 @@
-Fork Base Mainnet locally: Use a tool like Foundry (anvil --fork-url https://mainnet.base.org) or Hardhat to spin up a local fork of Base Mainnet. This lets you query the live api.coinbase.com/v1/tokenized-stocks endpoint, interact with the real B20 precompile addresses and Chainlink NAV feeds, and impersonate whale or DEX pool addresses to acquire test balances.
-
-usdc is 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
-
