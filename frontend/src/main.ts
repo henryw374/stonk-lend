@@ -52,10 +52,51 @@ const switchNetworkBtn = document.getElementById("switch-network") as HTMLButton
 const registryStatus = document.getElementById("registry-status")!;
 const walletStatus = document.getElementById("wallet-status")!;
 const networkBadge = document.getElementById("network-badge")!;
+const statusNotice = document.getElementById("status-notice")!;
+const txNotice = document.getElementById("tx-notice")!;
 
 const MAX_UINT = (1n << 256n) - 1n;
 let account: Address | undefined;
 let selectedRole = localStorage.getItem("selectedRole") === "liquidity" ? "liquidity" : "borrower";
+
+const noticeTimers = new WeakMap<HTMLElement, number>();
+
+function refreshNotice(element: HTMLElement, toast: HTMLElement, duration: number) {
+  if (!element.textContent?.trim()) {
+    toast.hidden = true;
+    return;
+  }
+  toast.hidden = false;
+  toast.dataset.dismissed = "false";
+  const existingTimer = noticeTimers.get(toast);
+  if (existingTimer) window.clearTimeout(existingTimer);
+  noticeTimers.set(toast, window.setTimeout(() => {
+    toast.hidden = true;
+  }, duration));
+}
+
+for (const [element, toast, duration] of [
+  [status, statusNotice, 8000],
+  [txEl, txNotice, 6500],
+] as const) {
+  new MutationObserver(() => refreshNotice(element, toast, duration)).observe(element, {
+    attributes: true,
+    childList: true,
+    subtree: true,
+  });
+  refreshNotice(element, toast, duration);
+}
+
+document.querySelectorAll<HTMLButtonElement>(".notice-dismiss").forEach((button) => {
+  button.addEventListener("click", () => {
+    const toast = button.closest<HTMLElement>(".notice-toast");
+    if (!toast) return;
+    toast.hidden = true;
+    toast.dataset.dismissed = "true";
+    const timer = noticeTimers.get(toast);
+    if (timer) window.clearTimeout(timer);
+  });
+});
 
 const set = (id: string, value: string) => {
   document.getElementById(id)!.textContent = value;
@@ -82,6 +123,25 @@ function valueInStablecoin(amount: bigint, price: bigint, oracleDecimals: number
     valueAtOracleDecimals *= 10n ** BigInt(8 - oracleDecimals);
   }
   return (valueAtOracleDecimals * (10n ** BigInt(stablecoinDecimals))) / 10n ** 8n;
+}
+
+function collateralRequiredForDebt(
+  debt: bigint,
+  maxLtvBps: bigint,
+  price: bigint,
+  assetDecimalsForMarket: number,
+  stablecoinDecimalsForMarket: number,
+  oracleDecimals: number,
+): bigint {
+  if (debt === 0n || maxLtvBps === 0n || price === 0n) return 0n;
+  const requiredStablecoinValue = (debt * 10_000n) / maxLtvBps;
+  let valueAtOracleDecimals = (requiredStablecoinValue * 10n ** 8n) / 10n ** BigInt(stablecoinDecimalsForMarket);
+  if (oracleDecimals > 8) {
+    valueAtOracleDecimals *= 10n ** BigInt(oracleDecimals - 8);
+  } else {
+    valueAtOracleDecimals /= 10n ** BigInt(8 - oracleDecimals);
+  }
+  return (valueAtOracleDecimals * 10n ** BigInt(assetDecimalsForMarket)) / price;
 }
 
 function hfText(hf: bigint): string {
@@ -243,7 +303,7 @@ async function renderCatalog(
   const list = document.getElementById("catalog-list")!;
   const empty = document.getElementById("catalog-empty")!;
   const count = document.getElementById("catalog-count")!;
-  count.textContent = `${catalogEntries.length} cataloged`;
+  //count.textContent = `${catalogEntries.length} cataloged`;
   if (catalogEntries.length === 0) {
     empty.textContent = "No cataloged assets are available from this registry.";
     return;
@@ -256,37 +316,66 @@ async function renderCatalog(
     ? await read<bigint>(stablecoin, mockUsdcAbi, "balanceOf", [account])
     : 0n;
   const stablecoinDecimals = await read<number>(stablecoin, mockUsdcAbi, "decimals");
-  document.getElementById("usdc-balance")!.textContent = account
-    ? formatUnits(stablecoinBalance, stablecoinDecimals)
-    : "connect wallet";
+  const availability = await Promise.all(catalogEntries.map(async (entry) => {
+    if (entry.status !== 2 || zeroAddress(entry.market)) return undefined;
+    const [totalCollateral, cashLiquidity, totalPrincipal, maxLtv, price, oracleDecimals] = await Promise.all([
+      read<bigint>(entry.asset, mockUsdcAbi, "balanceOf", [entry.market]),
+      read<bigint>(entry.market, stonkLendAbi, "cashLiquidity"),
+      read<bigint>(entry.market, stonkLendAbi, "totalPrincipal"),
+      read<bigint>(entry.market, stonkLendAbi, "maxLtvBps"),
+      read<bigint>(entry.market, stonkLendAbi, "price").catch(() => 0n),
+      read<number>(entry.market, stonkLendAbi, "oracleDecimals"),
+    ]);
+    const encumberedCollateral = collateralRequiredForDebt(
+      totalPrincipal,
+      maxLtv,
+      price,
+      entry.decimals,
+      stablecoinDecimals,
+      oracleDecimals,
+    );
+    return {
+      collateral: totalCollateral > encumberedCollateral ? totalCollateral - encumberedCollateral : 0n,
+      liquidity: cashLiquidity,
+    };
+  }));
+  //document.getElementById("usdc-balance")!.textContent = account ? formatUnits(stablecoinBalance, stablecoinDecimals) : "connect wallet";
   list.replaceChildren();
+  const savedMarket = localStorage.getItem("selectedMarket");
   for (const [index, entry] of catalogEntries.entries()) {
     const balance = balances[index];
     const row = document.createElement("div");
     row.className = "catalog-row";
     const details = document.createElement("div");
-    details.innerHTML = `<strong>${entry.symbol}</strong><span>${entry.name} · ${assetStatusText(entry.status, false)}</span>`;
+    const marketAvailability = availability[index];
+    const availabilityText = marketAvailability
+      ? `<span class="market-availability">Available: ${formatUnits(marketAvailability.collateral, entry.decimals)} ${entry.symbol} collateral · ${formatUnits(marketAvailability.liquidity, stablecoinDecimals)} USDC liquidity</span>`
+      : `<span class="market-availability">Available once this market is activated</span>`;
+    details.innerHTML = `<strong>${entry.symbol}</strong><span>${entry.name} · ${assetStatusText(entry.status, false)}</span>${availabilityText}`;
     const balanceEl = document.createElement("span");
     balanceEl.className = "catalog-balance";
     balanceEl.textContent = account ? `${formatUnits(balance, entry.decimals)} ${entry.symbol}` : "Connect wallet";
     const action = document.createElement("button");
     const active = entry.status === 2 && !zeroAddress(entry.market);
     const canActivate = entry.status === 1 && zeroAddress(entry.market);
+    const isSelected = active && savedMarket?.toLowerCase() === entry.market.toLowerCase();
+    if (isSelected) row.classList.add("market-selected");
     action.className = "button " + (canActivate ? "button-primary" : "");
     action.type = "button";
-    action.textContent = canActivate ? "Activate market" : active ? "Open market" : assetStatusText(entry.status, false);
-    action.disabled = !canActivate && !active;
+    action.textContent = canActivate ? "Activate market" : isSelected ? "Selected" : active ? "Switch to market" : assetStatusText(entry.status, false);
+    action.disabled = (!canActivate && !active) || isSelected;
     action.addEventListener("click", async () => {
       try {
         if (canActivate) {
           await activateMarket(entry.asset);
+          closeMarketPicker();
         } else {
           const index = marketConfigs.findIndex((market) => market.lend.toLowerCase() === entry.market.toLowerCase());
           if (index >= 0) {
             selectedMarketIndex = index;
             localStorage.setItem("selectedMarket", entry.market);
-            set("market-heading", `${entry.symbol} market`);
             txEl.textContent = `Selected ${entry.symbol} market.`;
+            closeMarketPicker();
             await load();
           }
         }
@@ -299,6 +388,34 @@ async function renderCatalog(
   }
   empty.hidden = true;
 }
+
+const marketPicker = document.getElementById("market-picker") as HTMLDialogElement;
+const openMarketPicker = () => {
+  if (typeof marketPicker.showModal === "function") {
+    marketPicker.showModal();
+  } else {
+    marketPicker.setAttribute("open", "");
+  }
+};
+const closeMarketPicker = () => {
+  if (marketPicker.open) marketPicker.close();
+};
+
+document.getElementById("open-market-picker")!.addEventListener("click", openMarketPicker);
+document.getElementById("empty-market-action")!.addEventListener("click", openMarketPicker);
+document.getElementById("close-market-picker")!.addEventListener("click", closeMarketPicker);
+marketPicker.addEventListener("click", (event) => {
+  if (event.target === marketPicker) closeMarketPicker();
+});
+
+const marketDetails = document.getElementById("market-details")!;
+const marketDetailsToggle = document.getElementById("toggle-market-details") as HTMLButtonElement;
+marketDetailsToggle.addEventListener("click", () => {
+  const expanded = marketDetails.hidden;
+  marketDetails.hidden = !expanded;
+  marketDetailsToggle.setAttribute("aria-expanded", String(expanded));
+  marketDetailsToggle.textContent = expanded ? "Hide market details" : "Show market details";
+});
 
 async function load() {
   networkBadge.textContent = networkName().toUpperCase();
@@ -357,16 +474,37 @@ async function load() {
   const savedIndex = savedMarket
     ? marketConfigs.findIndex((market) => market.lend.toLowerCase() === savedMarket.toLowerCase())
     : -1;
-  const selected = marketConfigs[savedIndex >= 0 ? savedIndex : selectedMarketIndex] ?? marketConfigs[0];
+  const selected = savedIndex >= 0 ? marketConfigs[savedIndex] : undefined;
+  const marketContent = document.getElementById("market-content")!;
+  const noMarketState = document.getElementById("no-market-state")!;
+  const marketRoleSwitcher = document.getElementById("market-role-switcher")!;
   if (!selected) {
+    localStorage.removeItem("selectedMarket");
+    marketContent.hidden = true;
+    noMarketState.hidden = false;
+    marketRoleSwitcher.hidden = true;
+    set("market-context-action", "Choose market →");
+    set("selected-market-name", "No market selected");
+    document.getElementById("selected-market-name")!.classList.remove("is-selected");
+    set("selected-market-detail", "Choose a market to see its risk, liquidity, and borrowing context.");
+    set("dialog-selected-market", "No market selected yet");
     document.getElementById("position")!.hidden = true;
     document.getElementById("liquidity")!.hidden = true;
-    status.textContent = `No active markets yet on ${networkName()}. Activate a cataloged asset above to create one.`;
+    status.textContent = marketConfigs.length === 0
+      ? `No active markets yet on ${networkName()}. Activate a cataloged asset to create one.`
+      : "Choose a market to load its isolated lending dashboard.";
     return;
   }
   selectedMarketIndex = marketConfigs.indexOf(selected);
   ({ lend: lendAddress, asset: stockAddress, stablecoin: usdcAddress } = selected);
-  set("market-heading", `${selected.symbol} market`);
+  marketContent.hidden = false;
+  noMarketState.hidden = true;
+  marketRoleSwitcher.hidden = false;
+  set("market-context-action", "Change market →");
+  set("selected-market-name", `${selected.symbol} market`);
+  document.getElementById("selected-market-name")!.classList.add("is-selected");
+  set("selected-market-detail", `${selected.name} · isolated market · ${networkName()}`);
+  set("dialog-selected-market", `Currently selected: ${selected.symbol} market`);
   [assetDecimals, stablecoinDecimals] = await Promise.all([
     read<number>(stockAddress, mockUsdcAbi, "decimals"),
     read<number>(usdcAddress, mockUsdcAbi, "decimals"),
@@ -386,7 +524,9 @@ async function load() {
   ]);
   const [state, reason, oracleHealthy, transfersLive] = marketStatus;
   const marketStateEl = document.getElementById("market-state")!;
-  const impaired = state !== 0n || !oracleHealthy || !transfersLive;
+  const impaired = Number(state) != 0 || !oracleHealthy || !transfersLive;
+  marketStateEl.hidden = !impaired;
+  marketStateEl.style.display = impaired ? "" : "none";
   if (registryAddress) {
     const [assetStatus, discoveryId, approvedOracle, registeredMarket] = await Promise.all([
       read<bigint>(registryAddress, assetDiscoveryRegistryAbi, "assetStatus", [stockAddress]),

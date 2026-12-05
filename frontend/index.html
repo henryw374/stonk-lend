@@ -29,35 +29,51 @@
         </div>
       </header>
 
-      <div id="status" class="notice notice-info">Configure the RPC URL and registry address in <code>frontend/.env</code>, then run <code>npm run dev</code>.</div>
-      <div id="tx" class="notice notice-info" role="status" aria-live="polite"></div>
+      <div id="notice-stack" class="notice-stack" aria-live="polite">
+        <div id="status-notice" class="notice-toast">
+          <div id="status" class="notice notice-info">Configure the RPC URL and registry address in <code>frontend/.env</code>, then run <code>npm run dev</code>.</div>
+          <button class="notice-dismiss" type="button" aria-label="Dismiss notice">×</button>
+        </div>
+        <div id="tx-notice" class="notice-toast" hidden>
+          <div id="tx" class="notice notice-info" role="status"></div>
+          <button class="notice-dismiss" type="button" aria-label="Dismiss notice">×</button>
+        </div>
+      </div>
 
-      <section class="panel" id="eligible-markets">
+      <section class="market-selector panel" aria-labelledby="market-selector-title">
         <div class="section-heading">
-          <div><span class="eyebrow">WALLET &amp; ELIGIBLE MARKETS</span><h2>Choose a B20 market</h2></div>
+          <div><span class="eyebrow">MARKET CONTEXT</span><h2 id="market-selector-title">Select a market</h2></div>
           <span class="badge badge-neutral"><span id="catalog-count">—</span> · USDC <span id="usdc-balance">—</span></span>
         </div>
-        <p class="sub">Cataloged Base B20 assets are eligible without governance approval. Activate a market for any held stock—or browse the catalog to supply USDC.</p>
-        <div id="catalog-list" class="catalog-list">
-          <p id="catalog-empty" class="sub">Connect a wallet to scan balances, or configure the registry to browse the catalog.</p>
+        <button id="open-market-picker" class="market-context-trigger" type="button" aria-haspopup="dialog" aria-controls="market-picker">
+          <span>
+            <span id="selected-market-name" class="selected-market-name">No market selected</span>
+            <span id="selected-market-detail" class="sub">Choose a market to see its risk, liquidity, and borrowing context.</span>
+          </span>
+          <span id="market-context-action" class="market-context-action">Choose market <span aria-hidden="true">→</span></span>
+        </button>
+        <div id="market-role-switcher" class="market-selector-footer" hidden>
+          <span class="eyebrow">VIEW AS</span>
+          <div class="role-switcher" role="group" aria-label="Product view">
+            <button class="role-button active" type="button" data-role="borrower">Borrower</button>
+            <button class="role-button" type="button" data-role="liquidity">Liquidity Provider</button>
+          </div>
         </div>
       </section>
 
-      <section class="context-bar">
-        <div>
-          <span class="eyebrow">CURRENT MARKET</span>
-          <h2 id="market-heading">Isolated Market</h2>
-          <p class="sub">Each market contains one eligible tokenized equity and the canonical stablecoin.</p>
-        </div>
-        <div class="role-switcher" role="group" aria-label="Product view">
-          <button class="role-button active" type="button" data-role="borrower">Borrower</button>
-          <button class="role-button" type="button" data-role="liquidity">Liquidity Provider</button>
-        </div>
+      <section id="no-market-state" class="empty-market panel">
+        <span class="empty-market-icon" aria-hidden="true">⌁</span>
+        <span class="eyebrow">START HERE</span>
+        <h2>Choose a market to get started</h2>
+        <p class="sub">Your selected market sets the context for every metric and action on this page.</p>
+        <button id="empty-market-action" class="button button-primary" type="button">Browse available markets</button>
       </section>
 
-      <section id="market-state" class="panel panel-alert" data-view="common">
+      <div id="market-content" hidden>
+      <section id="market-state" class="panel panel-alert">
         <div class="section-heading">
-          <div><span class="eyebrow">RISK STATE</span><h2>Market safety</h2></div>
+          <div><span class="eyebrow">RISK STATE</span>
+            <h2>Market safety</h2></div>
           <strong id="m-state" class="badge">—</strong>
         </div>
         <div class="metric-grid compact">
@@ -75,31 +91,6 @@
 
       <div class="dashboard-grid">
         <div class="main-column">
-          <section class="panel" data-view="common">
-            <div class="section-heading"><div><span class="eyebrow">DISCOVERY</span><h2>Asset eligibility</h2></div><span class="badge badge-neutral">Informational</span></div>
-            <p class="sub">Coinbase catalog entries are automatically eligible. Risk Governance retains control of risk parameters, impairment, upgrades, and emergency revocation.</p>
-            <dl class="details-grid" id="asset-lifecycle">
-              <div><dt>Discovery record</dt><dd id="a-discovery">—</dd></div>
-              <div><dt>Lifecycle</dt><dd id="a-status">—</dd></div>
-              <div><dt>Chainlink NAV feed</dt><dd id="a-oracle">—</dd></div>
-              <div><dt>Isolated Market</dt><dd id="a-market">—</dd></div>
-            </dl>
-          </section>
-
-          <section class="panel" data-view="common">
-            <div class="section-heading"><div><span class="eyebrow">MARKET OVERVIEW</span><h2>Market metrics</h2></div></div>
-            <dl class="details-grid">
-              <div><dt>Collateral</dt><dd id="m-stock">—</dd></div>
-              <div><dt>Asset price</dt><dd id="m-price">—</dd></div>
-              <div><dt>Max LTV</dt><dd id="m-ltv">—</dd></div>
-              <div><dt>Liquidation threshold</dt><dd id="m-threshold">—</dd></div>
-              <div><dt>Interest rate</dt><dd id="m-interest">—</dd></div>
-              <div><dt>Available liquidity</dt><dd id="m-liquidity">—</dd></div>
-              <div><dt>Utilization</dt><dd id="m-utilization">—</dd></div>
-              <div><dt>Current borrow rate</dt><dd id="m-rate">—</dd></div>
-            </dl>
-          </section>
-
           <section id="position" class="panel" data-view="borrower" hidden>
             <div class="section-heading"><div><span class="eyebrow">BORROWER</span><h2>Your position</h2></div><span id="p-hf" class="badge">—</span></div>
             <div class="metric-grid">
@@ -164,16 +155,6 @@
         </div>
 
         <aside class="side-column">
-          <section class="panel" data-view="common">
-            <div class="section-heading"><div><span class="eyebrow">GOVERNANCE</span><h2>Risk controls</h2></div></div>
-            <dl class="details-grid">
-              <div><dt>Authority</dt><dd id="g-authority">—</dd></div>
-              <div><dt>Market state</dt><dd id="g-state">—</dd></div>
-              <div><dt>Impairment reason</dt><dd id="g-reason">—</dd></div>
-              <div><dt>Timelock delay</dt><dd id="g-delay">—</dd></div>
-              <div><dt>Pending max LTV</dt><dd id="g-pending-ltv">—</dd></div>
-            </dl>
-          </section>
           <section class="panel panel-soft" data-view="common">
             <h3>How this works</h3>
             <p class="sub">Borrowers pledge eligible tokenized equity for a stablecoin loan. Liquidity Providers supply USDC to one isolated market and receive a pro-rata claim.</p>
@@ -181,6 +162,59 @@
           </section>
         </aside>
       </div>
+
+      <button id="toggle-market-details" class="market-details-toggle button" type="button" aria-expanded="false" aria-controls="market-details">
+        Show market details
+      </button>
+      <div id="market-details" class="market-details" hidden>
+        <section class="panel" data-view="common">
+          <div class="section-heading"><div><span class="eyebrow">DISCOVERY</span><h2>Asset eligibility</h2></div><span class="badge badge-neutral">Informational</span></div>
+          <p class="sub">Coinbase catalog entries are automatically eligible. Risk Governance retains control of risk parameters, impairment, upgrades, and emergency revocation.</p>
+          <dl class="details-grid" id="asset-lifecycle">
+            <div><dt>Discovery record</dt><dd id="a-discovery">—</dd></div>
+            <div><dt>Lifecycle</dt><dd id="a-status">—</dd></div>
+            <div><dt>Chainlink NAV feed</dt><dd id="a-oracle">—</dd></div>
+            <div><dt>Isolated Market</dt><dd id="a-market">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel" data-view="common">
+          <div class="section-heading"><div><span class="eyebrow">MARKET OVERVIEW</span><h2>Market metrics</h2></div></div>
+          <dl class="details-grid">
+            <div><dt>Collateral</dt><dd id="m-stock">—</dd></div>
+            <div><dt>Asset price</dt><dd id="m-price">—</dd></div>
+            <div><dt>Max LTV</dt><dd id="m-ltv">—</dd></div>
+            <div><dt>Liquidation threshold</dt><dd id="m-threshold">—</dd></div>
+            <div><dt>Interest rate</dt><dd id="m-interest">—</dd></div>
+            <div><dt>Available liquidity</dt><dd id="m-liquidity">—</dd></div>
+            <div><dt>Utilization</dt><dd id="m-utilization">—</dd></div>
+            <div><dt>Current borrow rate</dt><dd id="m-rate">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel" data-view="common">
+          <div class="section-heading"><div><span class="eyebrow">GOVERNANCE</span><h2>Risk controls</h2></div></div>
+          <dl class="details-grid">
+            <div><dt>Authority</dt><dd id="g-authority">—</dd></div>
+            <div><dt>Market state</dt><dd id="g-state">—</dd></div>
+            <div><dt>Impairment reason</dt><dd id="g-reason">—</dd></div>
+            <div><dt>Timelock delay</dt><dd id="g-delay">—</dd></div>
+            <div><dt>Pending max LTV</dt><dd id="g-pending-ltv">—</dd></div>
+          </dl>
+        </section>
+      </div>
+      </div>
+
+      <dialog id="market-picker" class="market-picker" aria-labelledby="market-picker-title">
+      <div class="market-picker-header">
+        <div><span class="eyebrow">MARKET DIRECTORY</span><h2 id="market-picker-title">Choose a market</h2><p id="dialog-selected-market" class="dialog-selected-market">No market selected</p></div>
+        <button id="close-market-picker" class="button button-quiet" type="button" aria-label="Close market directory">Close</button>
+      </div>
+      <p class="sub">Cataloged Base B20 assets are eligible without governance approval. Activate a market for any held stock—or open an active market.</p>
+      <div id="catalog-list" class="catalog-list">
+        <p id="catalog-empty" class="sub">Connect a wallet to scan balances, or configure the registry to browse the catalog.</p>
+      </div>
+      </dialog>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
