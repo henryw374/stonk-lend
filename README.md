@@ -1,20 +1,21 @@
 # StonkLend
 
-StonkLend is a Base prototype for isolated, stock-backed lending.
+StonkLend is a Base prototype (built for StocksMaxxing contest) for isolated, stock-backed lending.
 Each market accepts one cataloged Base B20 collateral token, lends one canonical
 stablecoin, and keeps collateral, debt, liquidity, risk parameters, impairment,
 auctions, and bad debt separate from every other market.
 
 > **Local fork software:** the local workflow forks Base Mainnet but runs only
 > against the local Anvil chain. It uses real Base USDC, real cataloged B20
-> contracts, and impersonated whales for test funding. This code has not been
-> independently audited and must not be used with real funds.
+> contracts, and impersonated whales for test funding. 
+
+This code has not been independently audited and must not be used with real funds.
 
 ## Architecture
 
 ### Market lifecycle
 
-1. Governance records a Coinbase Base B20 asset and its Chainlink NAV feed in
+1. Governance records Coinbase Base B20 assets and respective Chainlink NAV feeds in
    `AssetDiscoveryRegistry`.
 2. The catalog entry becomes automatically eligible.
 3. Any user calls `activateMarket(asset)`, which deploys and attaches the
@@ -67,9 +68,6 @@ src/
   StonkLend.sol              UUPS market implementation
   StonkLendFactory.sol       CREATE2 proxy factory and address lookup
   AssetDiscoveryRegistry.sol catalog, eligibility, and activation
-  MockStockToken.sol         pausable owner-mintable collateral
-  MockPriceFeed.sol          owner-settable Chainlink-compatible feed
-  MockUSDC.sol               owner-mintable 6-decimal stablecoin
 script/
   Deploy.s.sol               mock Base Sepolia deployment
   DeployBaseFork.s.sol       local Base Mainnet fork deployment
