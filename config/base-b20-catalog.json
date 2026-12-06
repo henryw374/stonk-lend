@@ -3,7 +3,7 @@
   "canonicalStablecoin": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
   "usdcWhale": "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
   "source": "https://api.coinbase.com/v1/tokenized-stocks",
-  "fetchedAt": "2026-12-05T15:22:18.010Z",
+  "fetchedAt": "2026-12-06T15:59:01.755Z",
   "entryCount": 14,
   "entries": [
     {

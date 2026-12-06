@@ -13,7 +13,11 @@ SEED_WALLET_B="${SEED_WALLET_B:-0x70997970C51812dc3A010C7d01b50e0d17dc79C8}"
 SEED_WALLET_C="${SEED_WALLET_C:-0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC}"
 SEED_SYMBOLS_B="${SEED_SYMBOLS_B:-TSLAc,AAPLc}"
 SEED_SYMBOLS_C="${SEED_SYMBOLS_C:-NVDAc,GOOGLc}"
-ANVIL_LOG="$(mktemp)"
+ANVIL_LOG_DIR="${ANVIL_LOG_DIR:-$ROOT_DIR/.logs}"
+ANVIL_LOG_FILE="${ANVIL_LOG_FILE:-$ANVIL_LOG_DIR/anvil.log}"
+mkdir -p "$(dirname "$ANVIL_LOG_FILE")"
+ANVIL_LOG="$ANVIL_LOG_FILE"
+: >"$ANVIL_LOG"
 ANVIL_PID=""
 export BASE_MAINNET_RPC_URL
 
@@ -22,7 +26,6 @@ cleanup() {
     kill "$ANVIL_PID"
     wait "$ANVIL_PID" 2>/dev/null || true
   fi
-  rm -f "$ANVIL_LOG"
 }
 trap cleanup EXIT INT TERM
 
@@ -34,10 +37,12 @@ for command in anvil cast forge node npm; do
 done
 
 echo "Starting Anvil Base Mainnet fork on chain ID $ANVIL_CHAIN_ID..."
+echo "Anvil logs: $ANVIL_LOG"
 anvil \
   --fork-url "$BASE_MAINNET_RPC_URL" \
   --chain-id "$ANVIL_CHAIN_ID" \
-  --disable-code-size-limit >"$ANVIL_LOG" 2>&1 &
+  --disable-code-size-limit \
+  -vvvv >"$ANVIL_LOG" 2>&1 &
 ANVIL_PID=$!
 sleep 0.25
 if ! kill -0 "$ANVIL_PID" 2>/dev/null; then

@@ -1,6 +1,7 @@
 out/
 cache/
 broadcast/
+.logs/
 frontend/node_modules/
 frontend/dist/
 frontend/.env
