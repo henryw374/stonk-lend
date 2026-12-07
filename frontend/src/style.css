@@ -11,6 +11,7 @@ button { cursor: pointer; }
 .app-shell { width: min(1440px, calc(100% - 32px)); margin: 0 auto; padding: 24px 0 64px; }
 .topbar, .context-bar { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
 .topbar { padding: 14px 0 28px; border-bottom: 1px solid #dfe6dc; }
+.brand-title-row { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
 .brand h1 { margin: 3px 0 0; letter-spacing: -0.05em; font-size: clamp(1.7rem, 3vw, 2.5rem); }
 .eyebrow, .status-label { color: #668070; font-size: .7rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .topbar-status { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; justify-content: flex-end; }

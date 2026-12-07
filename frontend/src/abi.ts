@@ -1192,6 +1192,40 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "previewDepositBorrow",
+    "inputs": [
+      {
+        "name": "borrower",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "collateralAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "capacity",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "fundedNow",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "pendingAfter",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "price",
     "inputs": [],
     "outputs": [

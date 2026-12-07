@@ -10,13 +10,19 @@ async function openMarket(page: Page, symbol: string) {
 
 test("a borrower can discover many cataloged markets", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Stonk Lending" })).toBeVisible();
 
   await page.getByRole("button", { name: "Wallet B" }).click();
+  await expect(page.getByText(/USDC balance [1-9]/)).toBeVisible();
+  await expect(page.locator(".brand-title-row [title]").first()).toHaveAttribute("title", /\./);
   await page.getByRole("button", { name: /Choose a market|—/ }).first().click();
 
   const marketOptions = page.getByRole("option");
   expect(await marketOptions.count()).toBeGreaterThanOrEqual(10);
   await expect(marketOptions.first()).toContainText(/AAPL|TSLA|GOOG/);
+  await expect(marketOptions.first()).toContainText("Wallet:");
+  await expect(marketOptions.first()).toContainText("Position:");
+  await expect(marketOptions.first()).toContainText("Unlent liquidity:");
 });
 
 test("a borrower action activates an eligible market without a separate activation step", async ({ page }) => {
@@ -27,9 +33,13 @@ test("a borrower action activates an eligible market without a separate activati
   await page.getByLabel("Collateral amount").fill("1");
   await page.getByRole("button", { name: "Deposit collateral and borrow" }).click();
   await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
+  await expect(page.getByText(/Wallet collateral:/)).toBeVisible();
+  await expect(page.getByText(/Expected borrowing capacity:/)).toBeVisible();
+  await expect(page.getByText(/Borrowed now:/)).toBeVisible();
+  await expect(page.getByText(/Will be borrowed when liquidity arrives:/)).toBeVisible();
 });
 
-test("a borrower waits for another wallet to supply this isolated market", async ({ page }) => {
+test("a borrower waits for another wallet to supply this isolated market", async ({ page, browser }) => {
   await page.goto("/");
 
   await test.step("Wallet B chooses AAPL, activates it if necessary, and deposits collateral", async () => {
@@ -48,20 +58,26 @@ test("a borrower waits for another wallet to supply this isolated market", async
   });
 
   await test.step("Wallet C supplies USDC to the same market", async () => {
-    await page.getByRole("button", { name: "Disconnect" }).click();
-    await page.getByRole("button", { name: "Wallet C" }).click();
-    await page.getByRole("button", { name: "Lender" }).click();
-    await expect(page.getByRole("button", { name: "Deposit USDC and match loans" })).toBeVisible();
-    await page.getByLabel("USDC to supply").fill("100");
-    await page.getByRole("button", { name: "Deposit USDC and match loans" }).click();
-    await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
-    await expect(page.getByText(/Market liquidity:/)).toBeVisible();
+    const lenderPage = await browser.newPage();
+    try {
+      await lenderPage.goto("/");
+      await lenderPage.getByRole("button", { name: "Wallet C" }).click();
+      await expect(lenderPage.getByTestId("wallet-status")).toContainText("0x3C44");
+      await lenderPage.getByRole("button", { name: "Lender" }).click();
+      await expect(lenderPage.getByRole("button", { name: "Deposit USDC and match loans" })).toBeVisible();
+      await lenderPage.getByLabel("USDC to supply").fill("100");
+      await lenderPage.getByRole("button", { name: "Deposit USDC and match loans" }).click();
+      await expect(lenderPage.getByTestId("transaction-status")).toContainText("confirmed");
+      await expect(lenderPage.getByText(/Market liquidity:/)).toBeVisible();
+    } finally {
+      await lenderPage.close();
+    }
   });
 
   await test.step("Wallet B reconnects and borrows against its own deposited collateral", async () => {
-    await page.getByRole("button", { name: "Disconnect" }).click();
+    await page.reload();
     await page.getByRole("button", { name: "Wallet B" }).click();
-    await page.getByRole("button", { name: "Borrower" }).click();
+    await expect(page.getByTestId("wallet-status")).toContainText("0x7099");
     await expect(page.getByText(/Funded debt: [1-9]/)).toBeVisible();
   });
 });
@@ -101,6 +117,8 @@ test("a liquidity provider sees a market-local claim and can withdraw available 
   await openMarket(page, "TSLA");
   await page.getByRole("button", { name: "Lender" }).click();
   await page.getByRole("button", { name: /TSLA/ }).click();
+  await expect(page.getByRole("option", { name: /TSLA/ })).toContainText("Unlent liquidity:");
+  await expect(page.getByRole("option", { name: /TSLA/ })).toContainText("Position:");
   await page.getByRole("option", { name: /TSLA/ }).click();
 
   await test.step("The provider supplies USDC to one isolated market", async () => {
@@ -111,6 +129,9 @@ test("a liquidity provider sees a market-local claim and can withdraw available 
     await page.getByRole("button", { name: "Deposit USDC and match loans" }).click();
     await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
     await expect(page.getByText(/Market claim: [1-9]/)).toBeVisible();
+    await expect(page.getByTestId("lender-position")).toContainText("Deposited:");
+    await expect(page.getByTestId("lender-position")).toContainText("Loaned out:");
+    await expect(page.getByTestId("lender-position")).toContainText("Available to withdraw:");
   });
 
   await test.step("The provider withdraws an amount within the market's available cash", async () => {
@@ -135,6 +156,6 @@ test("positions remain isolated when the borrower changes markets", async ({ pag
   await expect(page.getByText(/Deposited collateral: [1-9]/)).toBeVisible();
 
   await openMarket(page, "TSLA");
-  await expect(page.getByText("Deposited collateral: 0")).toBeVisible();
-  await expect(page.getByText("Funded debt: 0 USDC")).toBeVisible();
+  await expect(page.getByText("Deposited collateral: 0.00")).toBeVisible();
+  await expect(page.getByText("Funded debt: 0.00 USDC")).toBeVisible();
 });

@@ -525,6 +525,22 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         return maxDebt > debt ? maxDebt - debt : 0;
     }
 
+    function previewDepositBorrow(address borrower, uint256 collateralAmount)
+        external
+        view
+        returns (uint256 capacity, uint256 fundedNow, uint256 pendingAfter)
+    {
+        uint256 collateral = positions[borrower].collateral + collateralAmount;
+        uint256 maxDebt = (_valueUsdc(collateral) * maxLtvBps) / 10_000;
+        uint256 debt = debtWithInterest(borrower);
+        uint256 totalCapacity = maxDebt > debt ? maxDebt - debt : 0;
+        uint256 existingPending = pendingBorrow[borrower];
+        capacity = totalCapacity > existingPending ? totalCapacity - existingPending : 0;
+        uint256 cash = cashLiquidity();
+        fundedNow = capacity < cash ? capacity : cash;
+        pendingAfter = capacity - fundedNow;
+    }
+
     function liquidationPrice(address borrower) public view returns (uint256) {
         Position storage position = positions[borrower];
         uint256 debt = debtWithInterest(borrower);

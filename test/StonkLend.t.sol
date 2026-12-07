@@ -324,6 +324,20 @@ contract StonkLendTest is Test {
         assertEq(market.debtWithInterest(borrower), pending);
     }
 
+    function testPreviewDepositBorrowSplitsImmediateAndPendingCapacity() public {
+        market.withdrawLiquidity(MARKET_LIQUIDITY);
+        uint256 availableLiquidity = 100e6;
+        usdc.mint(address(this), availableLiquidity);
+        market.fundMarket(availableLiquidity);
+
+        (uint256 capacity, uint256 fundedNow, uint256 pendingAfter) =
+            market.previewDepositBorrow(borrower, STANDARD_COLLATERAL_AMOUNT);
+
+        assertGt(capacity, availableLiquidity);
+        assertEq(fundedNow, availableLiquidity);
+        assertEq(pendingAfter, capacity - availableLiquidity);
+    }
+
     function testRepaymentMatchesNextPendingBorrower() public {
         address secondBorrower = makeAddr("second-borrower");
         market.withdrawLiquidity(MARKET_LIQUIDITY - STANDARD_BORROW_AMOUNT);
