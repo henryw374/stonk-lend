@@ -11,7 +11,11 @@ The frontend is a React and wagmi application for the isolated tokenized-equity 
   1. Connect Wallet B, select AAPL, deposit collateral, and verify that borrowing is unavailable without lender liquidity.
   2. Disconnect Wallet B, connect Wallet C, and supply USDC liquidity.
   3. Reconnect Wallet B and borrow against its deposited collateral.
-- Local Anvil restarts can leave MetaMask with stale nonce state. On the local chain (`31337`), submitted transactions use the RPC pending nonce so transactions do not remain queued indefinitely. Production transaction behavior must not be changed by this workaround.
+- Local Anvil restarts can leave MetaMask with stale activity or nonce state.
+  The frontend delegates nonce management to wagmi and the connected wallet;
+  recovery is handled by clearing the local network's activity data in
+  MetaMask and comparing the node's `latest` and `pending` nonces when needed.
+  Production transaction behavior must not depend on local-chain recovery steps.
 
 ## Market discovery and selection
 
@@ -19,7 +23,9 @@ The frontend is a React and wagmi application for the isolated tokenized-equity 
 - At least ten cataloged markets should be visible when the catalog contains them; inactive markets are still selectable.
 - The market selector is a persistent menu, not a native control that closes on mouseup. It closes only after selecting an option, clicking outside, or pressing Escape.
 - Selecting or activating a market must update dependent UI state automatically. Activation must refetch or otherwise react to the registry event/receipt and must not require a browser refresh.
-- Inactive eligible markets show an activation action and explain that lending actions are unavailable until activation.
+- Eligible markets do not expose activation controls or active/inactive status.
+  The first lending action activates an eligible market atomically with the
+  requested action, as specified by ADR 0003.
 - Registry/token metadata probing errors from a wallet must not be treated as activation failure when the activation transaction itself succeeds.
 
 ## Borrower experience
@@ -52,6 +58,9 @@ The frontend is a React and wagmi application for the isolated tokenized-equity 
 - Every onchain action has its own pending/disabled state and reports confirmation or failure in the visible status area.
 - Transaction validation must prevent obviously invalid submissions before wallet signing.
 - Approval and execution flows must remain explicit and observable.
+- After a transaction confirms successfully, all lending amount inputs reset to
+  `0`; failed, rejected, or unconfirmed transactions preserve the entered
+  values so the user can retry or adjust them.
 - Anvil output is persisted to `.logs/anvil.log`, with configurable log directory/file overrides, so slow or pending local transactions can be diagnosed.
 - Wallet metadata calls such as `symbol()` against non-token contracts may appear in Anvil logs; these probes are not protocol failures unless the associated transaction fails or remains unconfirmed.
 

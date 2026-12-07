@@ -92,6 +92,13 @@ function App() {
   const marketMenuRef = useRef<HTMLDivElement>(null);
   const reloadVersion = useRef(0);
   const visibleConnectors = isTestWalletMode ? connectors.slice(0, 2) : connectors.slice(0, 1);
+  const resetTransactionInputs = () => {
+    setCollateralAmount("0");
+    setSupplyAmount("0");
+    setRepayAmount("0");
+    setWithdrawCollateralAmount("0");
+    setWithdrawLiquidityAmount("0");
+  };
 
   const catalog = useReadContract({
     address: registryAddress,
@@ -294,6 +301,7 @@ function App() {
     try {
       const hash = await operation();
       await publicClient?.waitForTransactionReceipt({ hash });
+      resetTransactionInputs();
       setNotice(`${label} confirmed.`);
       await refreshCatalog();
       setSummaryRefreshKey((key) => key + 1);
@@ -323,6 +331,7 @@ function App() {
       setNotice(`${label}…`);
       const hash = await operation();
       await publicClient.waitForTransactionReceipt({ hash });
+      resetTransactionInputs();
       setNotice(`${label} confirmed.`);
       await refreshCatalog();
       setSummaryRefreshKey((key) => key + 1);
@@ -435,10 +444,18 @@ function App() {
       return undefined;
     }
   })();
-  const depositEmpty = collateralAmount.trim() === "";
-  const repayEmpty = repayAmount.trim() === "";
-  const supplyEmpty = supplyAmount.trim() === "";
-  const withdrawLiquidityEmpty = withdrawLiquidityAmount.trim() === "";
+  const depositEmpty = collateralAmount.trim() === "" || depositValue === 0n;
+  const repayEmpty = repayAmount.trim() === "" || repayValue === 0n;
+  const supplyEmpty = supplyAmount.trim() === "" || supplyValue === 0n;
+  const withdrawCollateralValue = (() => {
+    try {
+      return parseUnits(withdrawCollateralAmount || "0", assetDecimals);
+    } catch {
+      return undefined;
+    }
+  })();
+  const withdrawCollateralEmpty = withdrawCollateralAmount.trim() === "" || withdrawCollateralValue === 0n;
+  const withdrawLiquidityEmpty = withdrawLiquidityAmount.trim() === "" || withdrawLiquidityValue === 0n;
   const depositInvalid = !depositEmpty && (depositValue === undefined || (depositLimit !== undefined && depositValue > depositLimit));
   const repayInvalid = !repayEmpty && (repayValue === undefined || (repayLimit !== undefined && repayValue > repayLimit));
   const supplyInvalid = !supplyEmpty && (supplyValue === undefined || supplyValue > supplyLimit);
@@ -555,7 +572,7 @@ function App() {
             <button className="button button-quiet" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || !selectedStablecoin || !position || position[4] === 0n} onClick={() => approveAndWrite("Repay all USDC", selectedStablecoin!, selectedMarket.market, position?.[4] ?? 0n, async () => writeContractAsync({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "repay", args: [position?.[4] ?? 0n] }))}>Repay all</button>
           </div>
           <label>Collateral to withdraw<input aria-label="Collateral to withdraw" value={withdrawCollateralAmount} onChange={(event) => setWithdrawCollateralAmount(event.target.value)} /></label>
-          <button className="button" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket} onClick={() => execute("Withdraw collateral", async () => writeContractAsync({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "withdraw", args: [parseUnits(withdrawCollateralAmount, assetDecimals)] }))}>Withdraw collateral</button>
+          <button className="button" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || withdrawCollateralEmpty || withdrawCollateralValue === undefined} onClick={() => execute("Withdraw collateral", async () => writeContractAsync({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "withdraw", args: [withdrawCollateralValue!] }))}>Withdraw collateral</button>
         </section>}
         {viewMode === "lender" && <section className="panel">
           <div className="section-heading"><div><span className="eyebrow">LIQUIDITY</span><h2>Fund this market</h2></div></div>

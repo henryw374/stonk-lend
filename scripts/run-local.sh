@@ -11,8 +11,12 @@ GOVERNANCE_DELAY="${GOVERNANCE_DELAY:-0}"
 ANVIL_CHAIN_ID="${ANVIL_CHAIN_ID:-31337}"
 SEED_WALLET_B="${SEED_WALLET_B:-0x70997970C51812dc3A010C7d01b50e0d17dc79C8}"
 SEED_WALLET_C="${SEED_WALLET_C:-0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC}"
+SEED_WALLET_D="${SEED_WALLET_D:-0x90F79bf6EB2c4f870365E785982E1f101E93b906}"
+SEED_WALLET_E="${SEED_WALLET_E:-0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65}"
 SEED_SYMBOLS_B="${SEED_SYMBOLS_B:-TSLAc,AAPLc}"
 SEED_SYMBOLS_C="${SEED_SYMBOLS_C:-NVDAc,GOOGLc}"
+SEED_SYMBOLS_D="${SEED_SYMBOLS_D:-AMZNc,MSFTc}"
+SEED_SYMBOLS_E="${SEED_SYMBOLS_E:-AMZNc,METAc}"
 ANVIL_LOG_DIR="${ANVIL_LOG_DIR:-$ROOT_DIR/.logs}"
 ANVIL_LOG_FILE="${ANVIL_LOG_FILE:-$ANVIL_LOG_DIR/anvil.log}"
 mkdir -p "$(dirname "$ANVIL_LOG_FILE")"
@@ -85,12 +89,24 @@ RPC_URL="$FORK_RPC_URL" \
   SEED_STOCK_UNITS="${SEED_STOCK_UNITS_C:-10}" \
   node scripts/seed-fork-wallet.mjs "$SEED_WALLET_C" "$SEED_SYMBOLS_C"
 
+echo "Seeding wallet D with USDC and B20 assets..."
+RPC_URL="$FORK_RPC_URL" \
+  SEED_USDC_UNITS="${SEED_USDC_UNITS_D:-25000}" \
+  SEED_STOCK_UNITS="${SEED_STOCK_UNITS_D:-10}" \
+  node scripts/seed-fork-wallet.mjs "$SEED_WALLET_D" "$SEED_SYMBOLS_D"
+
+echo "Seeding wallet E with USDC and B20 assets..."
+RPC_URL="$FORK_RPC_URL" \
+  SEED_USDC_UNITS="${SEED_USDC_UNITS_E:-25000}" \
+  SEED_STOCK_UNITS="${SEED_STOCK_UNITS_E:-10}" \
+  node scripts/seed-fork-wallet.mjs "$SEED_WALLET_E" "$SEED_SYMBOLS_E"
+
 if [[ ! -d frontend/node_modules ]]; then
   echo "Installing frontend dependencies..."
   (cd frontend && npm install)
 fi
 
 echo "Frontend environment written to frontend/.env."
-echo "Connect wallet B or C in MetaMask on chain ID $ANVIL_CHAIN_ID."
+echo "Connect wallets B, C, D, or E in MetaMask on chain ID $ANVIL_CHAIN_ID."
 echo "Starting Vite; press Ctrl-C to stop the frontend and Anvil."
 (cd frontend && npm run dev -- --host 127.0.0.1)

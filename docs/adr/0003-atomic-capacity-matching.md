@@ -93,6 +93,9 @@ requests are therefore matched by explicit state-changing liquidity events:
 - Display-only token amounts use thousands separators and two decimal places.
   The complete token-precision value remains available through a tooltip.
   Transaction inputs are not rounded or reformatted.
+- After a transaction confirms successfully, every amount input involved in the
+  lending UI resets to `0`. Failed, rejected, or unconfirmed transactions leave
+  the user's entered amount unchanged.
 
 ## Consequences
 

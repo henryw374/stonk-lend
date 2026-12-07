@@ -109,6 +109,26 @@ forge test --match-path test/StonkLendFactory.t.sol
 forge test --match-test testMarketCanBeUpgradedByRiskGovernanceWithoutLosingState
 ```
 
+## Change and validation workflow
+
+Business requirements that change protocol behavior or user experience must be
+recorded in the relevant ADR under `docs/adr/` and reflected in the glossary
+when they introduce or redefine domain terminology. The implementation and
+tests should be updated alongside the ADR so the decision, behavior, and
+validation remain consistent.
+
+For each code change, run the smallest checks that cover the affected layer:
+
+- Solidity: `forge build --skip script` and the relevant `forge test` selector;
+  run the full `forge test` suite when contract behavior or shared accounting
+  changes.
+- Frontend: `cd frontend && npm run build` and the relevant Playwright test;
+  run `cd frontend && npm run test:e2e` for user-flow or cross-wallet changes.
+- ABI changes: after the Solidity build, run `python3 /tmp/gen_abi.py`, then
+  repeat the frontend build.
+- Always run `git diff --check`. Remove `frontend/test-results` after
+  Playwright runs.
+
 ## Run locally
 
 The local workflow forks Base Mainnet at chain ID `31337`, deploys the
@@ -125,16 +145,21 @@ The default test wallets are:
 
 - Wallet B: `0x70997970C51812dc3A010C7d01b50e0d17dc79C8`
 - Wallet C: `0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC`
+- Wallet D: `0x90F79bf6EB2c4f870365E785982E1f101E93b906`
+- Wallet E: `0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65`
+
+Wallets B and C are reserved for the Playwright flows. Wallets D and E are
+seeded with separate stock holdings (`AMZNc`/`MSFTc` and `AMZNc`/`METAc`) for
+manual testing without changing the markets used by the automated suite.
 
 The script uses the checked-in catalog snapshot when the Coinbase API is
 unavailable. Override `BASE_MAINNET_RPC_URL`, `FORK_RPC_URL`,
-`DEPLOYER_PRIVATE_KEY`, `GOVERNANCE_DELAY`, `SEED_WALLET_B`,
-`SEED_WALLET_C`, `SEED_SYMBOLS_B`, `SEED_SYMBOLS_C`,
-`SEED_USDC_UNITS_B`, `SEED_USDC_UNITS_C`, `SEED_STOCK_UNITS_B`, or
-`SEED_STOCK_UNITS_C` before running it. Press Ctrl-C to stop both Vite and
-Anvil. Connect a seeded non-deployer wallet in e.g. MetaMask using chain ID
-`31337`; the deployer account is governance and should not be used as a
-borrower or liquidity provider.
+`DEPLOYER_PRIVATE_KEY`, `GOVERNANCE_DELAY`, `SEED_WALLET_B` through
+`SEED_WALLET_E`, `SEED_SYMBOLS_B` through `SEED_SYMBOLS_E`, and the matching
+`SEED_USDC_UNITS_*` or `SEED_STOCK_UNITS_*` variables before running it. Press
+Ctrl-C to stop both Vite and Anvil. Connect a seeded non-deployer wallet in
+MetaMask using chain ID `31337`; the deployer account is governance and should
+not be used as a borrower or liquidity provider.
 
 Base Sepolia remains available through the mock `Deploy.s.sol` path. Its
 frontend can still be run separately with `cd frontend && npm run dev`.

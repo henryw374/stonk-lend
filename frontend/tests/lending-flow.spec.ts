@@ -33,6 +33,7 @@ test("a borrower action activates an eligible market without a separate activati
   await page.getByLabel("Collateral amount").fill("1");
   await page.getByRole("button", { name: "Deposit collateral and borrow" }).click();
   await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
+  await expect(page.getByLabel("Collateral amount")).toHaveValue("0");
   await expect(page.getByText(/Wallet collateral:/)).toBeVisible();
   await expect(page.getByText(/Expected borrowing capacity:/)).toBeVisible();
   await expect(page.getByText(/Borrowed now:/)).toBeVisible();
@@ -68,13 +69,14 @@ test("a borrower waits for another wallet to supply this isolated market", async
       await lenderPage.getByLabel("USDC to supply").fill("100");
       await lenderPage.getByRole("button", { name: "Deposit USDC and match loans" }).click();
       await expect(lenderPage.getByTestId("transaction-status")).toContainText("confirmed");
+      await expect(lenderPage.getByLabel("USDC to supply")).toHaveValue("0");
       await expect(lenderPage.getByText(/Market liquidity:/)).toBeVisible();
     } finally {
       await lenderPage.close();
     }
   });
 
-  await test.step("Wallet B reconnects and borrows against its own deposited collateral", async () => {
+  await test.step("Wallet B reconnects and sees that they have a loan in usdc against its own deposited collateral", async () => {
     await page.reload();
     await page.getByRole("button", { name: "Wallet B" }).click();
     await expect(page.getByTestId("wallet-status")).toContainText("0x7099");
@@ -95,6 +97,7 @@ test("a borrower can repay debt and trigger pending demand matching", async ({ p
     await page.getByLabel("USDC to repay").fill("50");
     await page.getByRole("button", { name: "Repay USDC" }).click();
     await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
+    await expect(page.getByLabel("USDC to repay")).toHaveValue("0");
   });
 
   await test.step("The borrower repays and returned liquidity matches pending demand", async () => {
@@ -107,6 +110,7 @@ test("a borrower can repay debt and trigger pending demand matching", async ({ p
     await page.getByLabel("Collateral to withdraw").fill("0.1");
     await page.getByRole("button", { name: "Withdraw collateral" }).click();
     await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
+    await expect(page.getByLabel("Collateral to withdraw")).toHaveValue("0");
   });
 });
 
@@ -128,6 +132,7 @@ test("a liquidity provider sees a market-local claim and can withdraw available 
     await page.getByLabel("USDC to supply").fill("1000");
     await page.getByRole("button", { name: "Deposit USDC and match loans" }).click();
     await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
+    await expect(page.getByLabel("USDC to supply")).toHaveValue("0");
     await expect(page.getByText(/Market claim: [1-9]/)).toBeVisible();
     await expect(page.getByTestId("lender-position")).toContainText("Deposited:");
     await expect(page.getByTestId("lender-position")).toContainText("Loaned out:");
@@ -141,6 +146,7 @@ test("a liquidity provider sees a market-local claim and can withdraw available 
     await page.getByLabel("USDC liquidity to withdraw").fill("100");
     await page.getByRole("button", { name: "Withdraw liquidity" }).click();
     await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
+    await expect(page.getByLabel("USDC liquidity to withdraw")).toHaveValue("0");
   });
 });
 
