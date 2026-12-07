@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
 interface IIsolatedMarket {
     function eligibleAsset() external view returns (address);
@@ -17,10 +19,16 @@ interface IStonkLendFactory {
         returns (address market);
 }
 
+interface IStonkLendActions {
+    function depositAndBorrowFor(address borrower, uint256 collateralAmount, uint256 requestedBorrow) external;
+    function supplyFor(address provider, uint256 amount) external;
+}
+
 /// @notice Onchain catalog and lifecycle registry for Base B20 tokenized equities.
 /// Any cataloged Base B20 asset paired with its Chainlink NAV feed is automatically
 /// eligible and can be permissionlessly deployed and activated on user request.
 contract AssetDiscoveryRegistry {
+    using SafeERC20 for IERC20;
     enum AssetStatus {
         Unknown,
         Eligible,
@@ -163,6 +171,25 @@ contract AssetDiscoveryRegistry {
 
     /// @notice Permissionlessly deploy and activate an Isolated Market for any eligible catalog asset.
     function activateMarket(address asset) external returns (address market) {
+        market = _activateMarket(asset);
+    }
+
+    function activateAndDepositBorrow(address asset, uint256 collateralAmount, uint256 requestedBorrow)
+        external
+        returns (address market)
+    {
+        market = _activateMarket(asset);
+        IERC20(asset).safeTransferFrom(msg.sender, market, collateralAmount);
+        IStonkLendActions(market).depositAndBorrowFor(msg.sender, collateralAmount, requestedBorrow);
+    }
+
+    function activateAndSupply(address asset, uint256 amount) external returns (address market) {
+        market = _activateMarket(asset);
+        IERC20(canonicalStablecoin).safeTransferFrom(msg.sender, market, amount);
+        IStonkLendActions(market).supplyFor(msg.sender, amount);
+    }
+
+    function _activateMarket(address asset) internal returns (address market) {
         if (assetStatus[asset] != AssetStatus.Eligible || factory == address(0)) revert InvalidMarket();
         if (marketOf[asset] != address(0)) revert DuplicateMarket();
         assetStatus[asset] = AssetStatus.Active;

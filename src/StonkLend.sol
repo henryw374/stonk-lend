@@ -104,6 +104,11 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     }
 
     mapping(address => Position) public positions;
+    mapping(address => uint256) public pendingBorrow;
+    mapping(address => bool) private pendingBorrowQueued;
+    address[] private pendingBorrowQueue;
+    uint256 private pendingBorrowHead;
+    uint256 public totalPendingBorrow;
 
     struct Auction {
         address borrower;
@@ -154,6 +159,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     event RateSnapshotUpdated(uint256 utilizationBps, uint256 rateBps, uint256 timestamp);
     event Deposited(address indexed borrower, uint256 amount);
     event Borrowed(address indexed borrower, uint256 amount);
+    event BorrowRequestUpdated(address indexed borrower, uint256 amount);
     event Repaid(address indexed borrower, uint256 amount);
     event Withdrawn(address indexed borrower, uint256 amount);
     event AuctionStarted(
@@ -202,6 +208,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     error AuctionSettlementBlocked();
     error BadDebtRecoveryExceeded();
     error NoBadDebtToRecover();
+    error UnauthorizedCaller();
 
     constructor() Ownable(address(this)) {
         _disableInitializers();
@@ -252,11 +259,19 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     /// deployment. Borrowers can only draw from this market's balance.
     function fundMarket(uint256 amount) external onlyOwner {
         _supply(msg.sender, amount);
+        _matchPendingBorrowers();
         emit MarketFunded(msg.sender, amount);
     }
 
     function supply(uint256 amount) external nonReentrant {
         _supply(msg.sender, amount);
+        _matchPendingBorrowers();
+    }
+
+    function supplyFor(address provider, uint256 amount) external nonReentrant {
+        if (msg.sender != assetDiscoveryRegistry) revert UnauthorizedCaller();
+        _supplyTransferred(provider, amount);
+        _matchPendingBorrowers();
     }
 
     function _supply(address provider, uint256 amount) internal {
@@ -268,6 +283,20 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         uint256 shares = totalShares == 0 ? amount : (amount * totalShares) / assets;
         if (shares == 0) revert ZeroAmount();
         canonicalStablecoin.safeTransferFrom(provider, address(this), amount);
+        balanceOf[provider] += shares;
+        totalShares += shares;
+        _checkpointRate();
+        emit LiquiditySupplied(provider, amount, shares);
+    }
+
+    function _supplyTransferred(address provider, uint256 amount) internal {
+        if (amount == 0) revert ZeroAmount();
+        _syncImpairment();
+        _requireActive();
+        _accrueMarket();
+        uint256 assets = totalAssets() - amount;
+        uint256 shares = totalShares == 0 ? amount : (amount * totalShares) / assets;
+        if (shares == 0) revert ZeroAmount();
         balanceOf[provider] += shares;
         totalShares += shares;
         _checkpointRate();
@@ -531,6 +560,11 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         capacity = maxBorrowable(borrower);
     }
 
+    function estimatedImmediateMatch(uint256 amount) external view returns (uint256 matched, uint256 waiting) {
+        matched = amount < totalPendingBorrow ? amount : totalPendingBorrow;
+        waiting = amount - matched;
+    }
+
     // ---- Bounded Dutch Auction liquidation ----
 
     function startAuction(address borrower, uint256 collateralAmount)
@@ -724,6 +758,22 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         _deposit(msg.sender, amount);
     }
 
+    function depositAndBorrow(uint256 amount, uint256 requestedBorrow) external nonReentrant {
+        _deposit(msg.sender, amount);
+        _requestBorrow(msg.sender, requestedBorrow);
+        _matchPendingBorrowers();
+    }
+
+    function depositAndBorrowFor(address borrower, uint256 amount, uint256 requestedBorrow)
+        external
+        nonReentrant
+    {
+        if (msg.sender != assetDiscoveryRegistry) revert UnauthorizedCaller();
+        _depositTransferred(borrower, amount);
+        _requestBorrow(borrower, requestedBorrow);
+        _matchPendingBorrowers();
+    }
+
     function _deposit(address borrower, uint256 amount) internal {
         _syncImpairment();
         _requireActive();
@@ -733,6 +783,66 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         positions[borrower].collateral += amount;
         eligibleAsset.safeTransferFrom(borrower, address(this), amount);
         emit Deposited(borrower, amount);
+    }
+
+    function _depositTransferred(address borrower, uint256 amount) internal {
+        _syncImpairment();
+        _requireActive();
+        if (amount == 0) revert ZeroAmount();
+        _price();
+        _requireTransfersLive();
+        positions[borrower].collateral += amount;
+        emit Deposited(borrower, amount);
+    }
+
+    function _requestBorrow(address borrower, uint256 requestedBorrow) internal {
+        _accrueMarket();
+        _accrue(borrower);
+        uint256 capacity = maxBorrowable(borrower);
+        uint256 alreadyPending = pendingBorrow[borrower];
+        uint256 additionalCapacity = capacity > alreadyPending ? capacity - alreadyPending : 0;
+        uint256 requested = requestedBorrow == type(uint256).max ? additionalCapacity : requestedBorrow;
+        if (requested > additionalCapacity) requested = additionalCapacity;
+        if (requested > 0) {
+            pendingBorrow[borrower] += requested;
+            totalPendingBorrow += requested;
+            _enqueuePendingBorrower(borrower);
+        }
+        emit BorrowRequestUpdated(borrower, pendingBorrow[borrower]);
+    }
+
+    function _enqueuePendingBorrower(address borrower) internal {
+        if (!pendingBorrowQueued[borrower]) {
+            pendingBorrowQueued[borrower] = true;
+            pendingBorrowQueue.push(borrower);
+        }
+    }
+
+    function _matchPendingBorrowers() internal {
+        while (pendingBorrowHead < pendingBorrowQueue.length && cashLiquidity() > 0) {
+            address borrower = pendingBorrowQueue[pendingBorrowHead];
+            uint256 requested = pendingBorrow[borrower];
+            if (requested == 0) {
+                pendingBorrowQueued[borrower] = false;
+                ++pendingBorrowHead;
+                continue;
+            }
+            _accrue(borrower);
+            uint256 amount = requested < cashLiquidity() ? requested : cashLiquidity();
+            pendingBorrow[borrower] = requested - amount;
+            totalPendingBorrow -= amount;
+            positions[borrower].principal += amount;
+            totalPrincipal += amount;
+            positions[borrower].rateBps = currentBorrowRateBps();
+            canonicalStablecoin.safeTransfer(borrower, amount);
+            emit Borrowed(borrower, amount);
+            emit BorrowRequestUpdated(borrower, pendingBorrow[borrower]);
+            if (pendingBorrow[borrower] == 0) {
+                pendingBorrowQueued[borrower] = false;
+                ++pendingBorrowHead;
+            }
+        }
+        _checkpointRate();
     }
 
     function deposit(address token, uint256 amount) external nonReentrant {
@@ -749,6 +859,13 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         _accrue(msg.sender);
         if (amount > maxBorrowable(msg.sender)) revert ExceedsMaxLTV();
         if (amount > canonicalStablecoin.balanceOf(address(this))) revert InsufficientLiquidity();
+        uint256 pending = pendingBorrow[msg.sender];
+        if (pending > 0) {
+            uint256 reduction = amount < pending ? amount : pending;
+            pendingBorrow[msg.sender] = pending - reduction;
+            totalPendingBorrow -= reduction;
+            emit BorrowRequestUpdated(msg.sender, pendingBorrow[msg.sender]);
+        }
         positions[msg.sender].principal += amount;
         totalPrincipal += amount;
         positions[msg.sender].rateBps = currentBorrowRateBps();
@@ -770,6 +887,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         position.principal -= amount - toInterest;
         totalPrincipal -= amount - toInterest;
         canonicalStablecoin.safeTransferFrom(msg.sender, address(this), amount);
+        _matchPendingBorrowers();
         _checkpointRate();
         emit Repaid(msg.sender, amount);
     }
@@ -796,8 +914,19 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
             revert WouldBreachLiquidationThreshold();
         }
         position.collateral -= amount;
+        _refreshPendingBorrow(borrower);
         eligibleAsset.safeTransfer(borrower, amount);
         emit Withdrawn(borrower, amount);
+    }
+
+    function _refreshPendingBorrow(address borrower) internal {
+        uint256 requested = pendingBorrow[borrower];
+        uint256 capacity = maxBorrowable(borrower);
+        if (requested > capacity) {
+            totalPendingBorrow -= requested - capacity;
+            pendingBorrow[borrower] = capacity;
+            emit BorrowRequestUpdated(borrower, capacity);
+        }
     }
 
     function _requireActive() internal view {

@@ -303,6 +303,49 @@ contract StonkLendTest is Test {
         assertEq(usdc.balanceOf(provider), withdrawalAmount);
     }
 
+    function testDepositQueuesBorrowAndLaterLiquidityMatchesIt() public {
+        market.withdrawLiquidity(MARKET_LIQUIDITY);
+        vm.startPrank(borrower);
+        market.depositAndBorrow(STANDARD_COLLATERAL_AMOUNT, type(uint256).max);
+        vm.stopPrank();
+
+        uint256 pending = market.pendingBorrow(borrower);
+        assertGt(pending, 0);
+        assertEq(market.debtWithInterest(borrower), 0);
+
+        address provider = makeAddr("pending-provider");
+        usdc.mint(provider, pending);
+        vm.startPrank(provider);
+        usdc.approve(address(market), pending);
+        market.supply(pending);
+        vm.stopPrank();
+
+        assertEq(market.pendingBorrow(borrower), 0);
+        assertEq(market.debtWithInterest(borrower), pending);
+    }
+
+    function testRepaymentMatchesNextPendingBorrower() public {
+        address secondBorrower = makeAddr("second-borrower");
+        market.withdrawLiquidity(MARKET_LIQUIDITY - STANDARD_BORROW_AMOUNT);
+        vm.startPrank(borrower);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(STANDARD_BORROW_AMOUNT);
+        vm.stopPrank();
+        stock.mint(secondBorrower, INITIAL_STOCK_BALANCE);
+        usdc.mint(secondBorrower, BORROWER_USDC_BALANCE);
+        vm.startPrank(secondBorrower);
+        stock.approve(address(market), type(uint256).max);
+        usdc.approve(address(market), type(uint256).max);
+        market.depositAndBorrow(STANDARD_COLLATERAL_AMOUNT, type(uint256).max);
+        vm.stopPrank();
+
+        vm.prank(borrower);
+        market.repay(STANDARD_BORROW_AMOUNT);
+
+        assertEq(market.pendingBorrow(secondBorrower), _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT) - STANDARD_BORROW_AMOUNT);
+        assertEq(market.debtWithInterest(secondBorrower), STANDARD_BORROW_AMOUNT);
+    }
+
     function testUtilizationRateSnapshotChangesWithBorrowing() public {
         uint256 withdrawnLiquidity = MARKET_LIQUIDITY - 1_000e6;
         uint256 borrowAmount = 1_000e6;

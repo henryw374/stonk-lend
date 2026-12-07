@@ -86,6 +86,34 @@ contract AssetDiscoveryRegistryTest is Test {
         assertEq(StonkLend(deployed).riskGovernance(), governance);
     }
 
+    function testUserActionActivatesMarketAndQueuesBorrowAtomically() public {
+        vm.prank(governance);
+        registry.recordDiscovery(
+            keccak256("coinbase:mAAPL"), address(stock), address(feed), "mAAPL", "Mock Tokenized AAPL", "uri"
+        );
+        stock.mint(user, 10 ether);
+        vm.startPrank(user);
+        stock.approve(address(registry), type(uint256).max);
+        address deployed = registry.activateAndDepositBorrow(address(stock), 10 ether, type(uint256).max);
+        vm.stopPrank();
+
+        StonkLend market = StonkLend(deployed);
+        assertEq(market.getCollateralBalance(user), 10 ether);
+        assertGt(market.pendingBorrow(user), 0);
+        assertEq(market.debtWithInterest(user), 0);
+    }
+
+    function testCombinedActionRollsBackActivationOnFailure() public {
+        vm.prank(governance);
+        registry.recordDiscovery(
+            keccak256("coinbase:mAAPL"), address(stock), address(feed), "mAAPL", "Mock Tokenized AAPL", "uri"
+        );
+        vm.prank(user);
+        vm.expectRevert(StonkLend.ZeroAmount.selector);
+        registry.activateAndDepositBorrow(address(stock), 0, type(uint256).max);
+        assertEq(registry.marketOf(address(stock)), address(0));
+    }
+
     function testUnregisteredAssetCannotBeActivated() public {
         vm.prank(user);
         vm.expectRevert(AssetDiscoveryRegistry.InvalidMarket.selector);

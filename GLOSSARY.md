@@ -8,9 +8,13 @@ This context defines the retail lending product for Base tokenized equities. It 
 A self-custody user who pledges an eligible tokenized equity to receive a canonical stablecoin loan.
 _Avoid_: Trader, investor
 
+**Lender**:
+A participant who supplies the canonical stablecoin to an isolated lending market in exchange for a pro-rata claim on that market's assets and earnings. The protocol's formal accounting term remains **Liquidity Provider**.
+_Avoid_: Depositor
+
 **Liquidity Provider**:
-A participant who supplies the canonical stablecoin to an isolated lending market in exchange for a pro-rata claim on that market's assets and earnings.
-_Avoid_: Depositor, lender
+The protocol accounting term for a Lender whose pooled claim is represented by market shares.
+_Avoid_: Lender when describing accounting state
 
 **Liquidator**:
 A participant who repays an unsafe borrower position through the market's liquidation process and acquires eligible collateral through the bounded sale.
@@ -27,6 +31,22 @@ _Avoid_: Listed asset, supported token
 **Canonical Stablecoin**:
 The single stablecoin borrowed and supplied across the protocol's markets: native USDC on Base.
 _Avoid_: Mock USDC, borrow currency
+
+**Pending Borrow Request**:
+The portion of a borrower's collateral-supported borrowing capacity that has not yet been funded by market liquidity.
+_Avoid_: Unfunded debt, reserved loan
+
+**Funded Debt**:
+The portion of a borrow request that has been matched with market liquidity and is accruing interest.
+_Avoid_: Pending debt
+
+**Available Cash**:
+Stablecoin held by an isolated market that is not currently represented by funded borrower debt and remains available under the market's withdrawal rules.
+_Avoid_: Idle funds
+
+**Market Capacity Estimate**:
+A live estimate of how much of a Lender's proposed deposit can be matched immediately against pending borrower demand; it is not lender-specific loan ownership.
+_Avoid_: Guaranteed allocation
 
 ## Markets and risk
 
