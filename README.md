@@ -5,10 +5,6 @@ Each market accepts one cataloged Base B20 collateral token, lends one canonical
 stablecoin, and keeps collateral, debt, liquidity, risk parameters, impairment,
 auctions, and bad debt separate from every other market.
 
-> **Local fork software:** the local workflow forks Base Mainnet but runs only
-> against the local Anvil chain. It uses real Base USDC, real cataloged B20
-> contracts, and impersonated whales for test funding. 
-
 This code has not been independently audited and must not be used with real funds.
 
 ## Architecture
@@ -130,6 +126,10 @@ For each code change, run the smallest checks that cover the affected layer:
   Playwright runs.
 
 ## Run locally
+
+> **Local fork software:** the local workflow forks Base Mainnet but runs only
+> against the local Anvil chain. It uses real Base USDC, real cataloged B20
+> contracts, and impersonated whales for test funding.
 
 The local workflow forks Base Mainnet at chain ID `31337`, deploys the
 catalog-backed contracts, seeds two non-deployer Anvil wallets with native

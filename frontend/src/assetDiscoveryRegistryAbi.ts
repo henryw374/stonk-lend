@@ -645,7 +645,33 @@ export const assetDiscoveryRegistryAbi = [
   {
     "type": "error",
     "name": "DuplicateDiscovery",
-    "inputs": []
+    "inputs": [
+      {
+        "name": "entryIndex",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "discoveryId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "existingDiscoveryId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "existingAsset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",
@@ -655,7 +681,38 @@ export const assetDiscoveryRegistryAbi = [
   {
     "type": "error",
     "name": "InvalidDiscovery",
-    "inputs": []
+    "inputs": [
+      {
+        "name": "entryIndex",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "discoveryId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "oracle",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "symbol",
+        "type": "string",
+        "internalType": "string"
+      },
+      {
+        "name": "reason",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
   },
   {
     "type": "error",

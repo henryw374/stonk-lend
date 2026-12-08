@@ -39,6 +39,10 @@ The frontend is a React and wagmi application for the isolated tokenized-equity 
   - collateral remaining in the wallet;
   - USDC borrowing capacity remaining;
   - repayable debt remaining, limited by outstanding debt and wallet USDC.
+- Amount inputs expose a compact Max control that fills the current valid
+  maximum without submitting a transaction.
+- A valid repayment amount previews the proportional collateral refund expected
+  from the repayment transaction.
 - Inputs should default to a valid amount where that is useful, or remain empty where an empty input is the safer default.
 - Position status must be context-sensitive: it should distinguish wallet/market selection guidance, loading, a loaded position, activation requirements, confirmations, and failures. It must not say “Select a wallet and market” when both are already selected.
 
@@ -74,6 +78,7 @@ Playwright tests run in test-drive mode with deterministic mock wallets and use 
 - borrower collateral deposit and liquidity-gated borrowing;
 - borrow-limit validation and market isolation;
 - repayment and collateral withdrawal;
+- proportional collateral refunds on partial and full repayment;
 - lender USDC supply, claims, and liquidity withdrawal;
 - wallet switching between Wallet B and Wallet C;
 - borrower and lender market summaries;

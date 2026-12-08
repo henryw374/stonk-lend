@@ -9,6 +9,12 @@ import {MockUSDC} from "./MockUSDC.sol";
 import {StonkLend} from "../src/StonkLend.sol";
 import {StonkLendFactory} from "../src/StonkLendFactory.sol";
 
+contract RevertingMetadataToken {
+    fallback() external {
+        revert();
+    }
+}
+
 contract AssetDiscoveryRegistryTest is Test {
     AssetDiscoveryRegistry public registry;
     MockStockToken public stock;
@@ -128,7 +134,16 @@ contract AssetDiscoveryRegistryTest is Test {
         );
 
         vm.prank(governance);
-        vm.expectRevert(AssetDiscoveryRegistry.DuplicateDiscovery.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                AssetDiscoveryRegistry.DuplicateDiscovery.selector,
+                0,
+                discoveryId,
+                address(stock),
+                discoveryId,
+                address(stock)
+            )
+        );
         registry.recordDiscovery(
             discoveryId, address(stock), address(feed), "mAAPL", "Mock Tokenized AAPL", "uri"
         );
@@ -146,6 +161,27 @@ contract AssetDiscoveryRegistryTest is Test {
         assertFalse(registry.isEligibleAsset(address(stock)));
         assertFalse(registry.isEligibleMarket(activatedMarket));
         assertEq(registry.marketOf(address(stock)), activatedMarket);
+    }
+
+    function testInvalidDiscoveryIdentifiesTheCatalogEntryAndMetadataFailure() public {
+        RevertingMetadataToken invalidAsset = new RevertingMetadataToken();
+        bytes32 discoveryId = keccak256("coinbase:invalid");
+
+        vm.prank(governance);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                AssetDiscoveryRegistry.InvalidDiscovery.selector,
+                0,
+                discoveryId,
+                address(invalidAsset),
+                address(feed),
+                "invalid",
+                bytes32("ASSET_DECIMALS_CALL_FAILED")
+            )
+        );
+        registry.recordDiscovery(
+            discoveryId, address(invalidAsset), address(feed), "invalid", "Invalid asset", "test://invalid"
+        );
     }
 
     function testCatalogAndActiveMarketsCanBeEnumerated() public {

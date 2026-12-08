@@ -4,9 +4,9 @@ pragma solidity ^0.8.20;
 import {Script, console} from "forge-std/Script.sol";
 import {StonkLend} from "../src/StonkLend.sol";
 import {AssetDiscoveryRegistry} from "../src/AssetDiscoveryRegistry.sol";
-import {MockStockToken} from "../src/MockStockToken.sol";
-import {MockUSDC} from "../src/MockUSDC.sol";
-import {MockPriceFeed} from "../src/MockPriceFeed.sol";
+import {MockStockToken} from "../test/MockStockToken.sol";
+import {MockUSDC} from "../test/MockUSDC.sol";
+import {MockPriceFeed} from "../test/MockPriceFeed.sol";
 import {StonkLendFactory} from "../src/StonkLendFactory.sol";
 
 /// @notice Base Sepolia mock deploy (chain id 84532). Run:

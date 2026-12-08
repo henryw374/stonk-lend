@@ -1,0 +1,15 @@
+lender should have a button similar to 'max' but which deposits right amount to cover unused collateral, or all their usdc, whichever is higher. call it 'max immediately loanable' or something
+
+'USDC to repay' doesnt need to have max button, since there is 'repay all'
+
+'withdraw collateral' button doesnt seem to take into account claims on the collateral
+
+in test mode, there is a blank box after wallet e
+
+above the market selector, create an overall position summary, having lending and borrowing sections which lists the markets they have deposited either usdc or collateral into. if they are just a lender, hide the borrower section and vice versa. if they are not yet a participant, hide the dialog completely. in this dialog, show markets with a link, that selects the market in the page.
+
+in test mode, make the wallet buttons highlight if a wallet is connected. clicking a wallet that is connected should disconnect it
+
+****
+
+repaying loan shouldnt leave liquidity in the market.

@@ -53,6 +53,13 @@ button { cursor: pointer; }
 .market-picker > .catalog-list { padding-bottom: 20px; }
 .panel-alert { border-color: #e6d49e; background: #fffdf6; }
 .panel-soft { background: #edf4ec; border-color: transparent; }
+.position-summary { margin-bottom: 16px; }
+.position-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.position-summary-grid > div { display: grid; gap: 8px; }
+.position-summary-link { display: grid; gap: 3px; padding: 10px 12px; color: inherit; text-align: left; border: 1px solid #d5e2ce; border-radius: 9px; background: #fbfdf8; }
+.position-summary-link:hover, .position-summary-link:focus-visible { border-color: #8fb65b; background: #f1f8e9; outline: none; }
+.position-summary-link span { color: #657369; font-size: .82rem; }
+.unwind-panel { margin-top: 20px; }
 .catalog-list { display: grid; gap: 8px; }
 .catalog-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 11px 0; border-top: 1px solid #edf1ec; }
 .catalog-row strong, .catalog-row span { display: block; }
@@ -95,15 +102,22 @@ dd { margin: 0; text-align: right; font-size: .86rem; font-weight: 650; overflow
 .badge-neutral { color: #536157; background: #edf1ec; }
 .row, .action-card { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
 .action-card { justify-content: space-between; padding: 13px; background: #f7f9f6; border-radius: 9px; }
-label { display: flex; align-items: center; gap: 8px; color: #526056; font-size: .86rem; }
+label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: #526056; font-size: .86rem; }
+.input-hint { color: #7a887d; font-size: .76rem; font-style: italic; }
+.input-hint.capacity-limited { font-style: normal; }
 input, select { min-width: 0; padding: 9px 10px; color: #17211b; border: 1px solid #cad6c9; border-radius: 7px; background: #fff; }
 input.input-invalid { border-color: #c62828; background: #fff2f0; box-shadow: 0 0 0 2px rgba(198, 40, 40, .12); }
 input[type="number"] { width: 130px; }
 input[type="text"] { width: min(260px, 100%); }
 .button { border: 1px solid #bdcdbd; border-radius: 7px; padding: 9px 13px; color: #254537; background: #fff; }
 .button:hover { border-color: #72977c; background: #f1f7ef; }
+.button:disabled, .button:disabled:hover { cursor: not-allowed; border-color: #d3dbd1; color: #8a958c; background: #edf0ec; opacity: .7; }
 .button-primary { border-color: #b7d77c; color: #1d321d; background: #d7ed9b; font-weight: 700; }
+.button-wallet-connected { border-color: #476d48; color: #fff; background: #476d48; box-shadow: 0 0 0 3px rgba(143, 182, 91, .24); font-weight: 700; }
+.button-wallet-connected:hover { border-color: #365447; color: #fff; background: #365447; }
 .button-quiet { border-color: transparent; color: #5c6e61; background: transparent; }
+.button-max { padding: 5px 8px; border-color: #cbd9c7; color: #476d48; background: #f1f6ee; font-size: .74rem; font-weight: 700; }
+.button-max:hover { border-color: #9fbd91; background: #e6f0e2; }
 .bar { height: 9px; margin-top: 13px; overflow: hidden; border-radius: 999px; background: #e8eee6; }
 .bar > div { height: 100%; width: 0; border-radius: inherit; transition: width .3s; }
 code { font-size: .85em; }
@@ -133,6 +147,7 @@ code { font-size: .85em; }
   .catalog-row { grid-template-columns: 1fr auto; }
   .catalog-row .catalog-balance { grid-column: 1; text-align: left; }
   .catalog-row .button { grid-column: 2; grid-row: 1 / span 2; }
+  .position-summary-grid { grid-template-columns: 1fr; }
 }
  .market-menu {
   position: relative;
@@ -184,4 +199,20 @@ code { font-size: .85em; }
 .market-menu-option:hover,
 .market-menu-option[aria-selected="true"] {
   background: var(--surface-muted, #f1f4f7);
+}
+
+.market-menu-option-opportunity {
+  background: color-mix(in srgb, var(--accent, #0b6bcb) 10%, var(--surface, #fff));
+  border-left: 4px solid var(--accent, #0b6bcb);
+  padding-left: calc(1rem - 4px);
+}
+
+.market-menu-option-opportunity:hover,
+.market-menu-option-opportunity[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent, #0b6bcb) 16%, var(--surface, #fff));
+}
+
+.market-menu-opportunity {
+  color: var(--accent, #0b6bcb);
+  font-size: 0.85rem;
 }

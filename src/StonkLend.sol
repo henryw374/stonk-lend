@@ -896,13 +896,23 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         _accrue(msg.sender);
         Position storage position = positions[msg.sender];
         uint256 totalOwed = position.principal + position.interest;
+        if (amount == type(uint256).max) amount = totalOwed;
+        if (amount == 0) revert ZeroAmount();
         if (amount > totalOwed) revert Overpayment();
         uint256 toInterest = amount > position.interest ? position.interest : amount;
         position.interest -= toInterest;
         _reduceInterestAccounting(toInterest);
         position.principal -= amount - toInterest;
         totalPrincipal -= amount - toInterest;
+        uint256 collateralToReturn =
+            amount == totalOwed ? position.collateral : Math.mulDiv(position.collateral, amount, totalOwed);
         canonicalStablecoin.safeTransferFrom(msg.sender, address(this), amount);
+        if (collateralToReturn > 0 && _transfersLive()) {
+            position.collateral -= collateralToReturn;
+            if (pendingBorrow[msg.sender] > 0) _refreshPendingBorrow(msg.sender);
+            eligibleAsset.safeTransfer(msg.sender, collateralToReturn);
+            emit Withdrawn(msg.sender, collateralToReturn);
+        }
         _matchPendingBorrowers();
         _checkpointRate();
         emit Repaid(msg.sender, amount);
@@ -922,6 +932,9 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         _requireActive();
         if (amount == 0) revert ZeroAmount();
         Position storage position = positions[borrower];
+        if (amount == type(uint256).max) {
+            amount = _maxSafeWithdrawable(borrower);
+        }
         if (amount > position.collateral) revert ZeroAmount();
         _requireTransfersLive();
         uint256 remainingValueUsd8 = _valueUsd8(position.collateral - amount);
@@ -933,6 +946,24 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         _refreshPendingBorrow(borrower);
         eligibleAsset.safeTransfer(borrower, amount);
         emit Withdrawn(borrower, amount);
+    }
+
+    function _maxSafeWithdrawable(address borrower) internal view returns (uint256) {
+        Position storage position = positions[borrower];
+        uint256 debt = debtWithInterest(borrower);
+        if (debt == 0) return position.collateral;
+
+        uint256 requiredValueUsd8 = _ceilDiv(debt * 100 * 10_000, liquidationThresholdBps);
+        uint256 requiredValueAtOracleDecimals = oracleDecimals > 8
+            ? requiredValueUsd8 * 10 ** (oracleDecimals - 8)
+            : _ceilDiv(requiredValueUsd8, 10 ** (8 - oracleDecimals));
+        uint256 requiredCollateral =
+            _ceilDiv(requiredValueAtOracleDecimals * 10 ** assetDecimals, _price());
+        return requiredCollateral >= position.collateral ? 0 : position.collateral - requiredCollateral;
+    }
+
+    function _ceilDiv(uint256 numerator, uint256 denominator) internal pure returns (uint256) {
+        return (numerator + denominator - 1) / denominator;
     }
 
     function _refreshPendingBorrow(address borrower) internal {
@@ -1035,9 +1066,14 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     }
 
     function _requireTransfersLive() internal view {
+        if (!_transfersLive()) revert CollateralTransfersPaused();
+    }
+
+    function _transfersLive() internal view returns (bool) {
         try IPausable(address(eligibleAsset)).paused() returns (bool paused) {
-            if (paused) revert CollateralTransfersPaused();
+            return !paused;
         } catch {}
+        return true;
     }
 
     function _syncImpairment() internal {

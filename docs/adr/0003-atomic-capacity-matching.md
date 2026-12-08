@@ -43,8 +43,21 @@ available cash, and a Lender's pooled claim.
 - The UI previews, while collateral is being entered, the expected total
   capacity, the amount funded immediately, and the amount that will be funded
   when later liquidity arrives. The submitted action uses the same maximum
-  request model as the preview. Before a market is activated, the preview may
-  state that it becomes available after activation.
+  request model as the preview. When no liquidity is available yet, the UI
+  explains that deposited collateral will be funded when a Lender supplies USDC
+  without exposing market activation mechanics.
+
+### Repayment releases collateral proportionally
+
+- Repaying funded debt returns collateral in the same transaction.
+- A partial repayment returns the same fraction of the borrower's remaining
+  collateral as the amount repaid represents of total debt, including accrued
+  interest.
+- Full repayment returns all remaining collateral. The repayment also continues
+  to return liquidity to the market and trigger pending-borrow matching.
+- The UI previews the expected collateral refund for a valid repayment amount;
+  the onchain calculation is authoritative if interest accrues between preview
+  and execution.
 
 ### Lender supply is automatically matched
 
@@ -96,6 +109,9 @@ requests are therefore matched by explicit state-changing liquidity events:
 - After a transaction confirms successfully, every amount input involved in the
   lending UI resets to `0`. Failed, rejected, or unconfirmed transactions leave
   the user's entered amount unchanged.
+- Repayment controls show the expected collateral refund, and collateral that
+  remains after a partial repayment stays available through the existing
+  withdrawal rules.
 
 ## Consequences
 

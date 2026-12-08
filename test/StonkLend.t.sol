@@ -115,6 +115,19 @@ contract StonkLendTest is Test {
         assertEq(stock.balanceOf(borrower), INITIAL_STOCK_BALANCE - STANDARD_COLLATERAL_AMOUNT + successfulWithdrawal);
     }
 
+    function testMaxSafeWithdrawalUsesExecutionTimeDebt() public {
+        uint256 maxBorrowable = _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT);
+        vm.startPrank(borrower);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(maxBorrowable);
+        vm.warp(block.timestamp + 1 days);
+        market.withdraw(type(uint256).max);
+        vm.stopPrank();
+
+        assertLt(market.getCollateralBalance(borrower), STANDARD_COLLATERAL_AMOUNT);
+        assertGe(market.healthFactor(borrower), 1e18);
+    }
+
     function testPartialAndFullRepaymentAndInterest() public {
         uint256 borrowAmount = 1_000e6;
         uint256 interestPayment = 50e6;
@@ -125,11 +138,12 @@ contract StonkLendTest is Test {
         assertEq(market.pendingInterest(borrower), interestPayment);
         market.repay(interestPayment);
         assertEq(market.debtWithInterest(borrower), borrowAmount);
+        uint256 expectedPartialRefund =
+            (STANDARD_COLLATERAL_AMOUNT * interestPayment) / (borrowAmount + interestPayment);
+        assertEq(stock.balanceOf(borrower), INITIAL_STOCK_BALANCE - STANDARD_COLLATERAL_AMOUNT + expectedPartialRefund);
         market.repay(borrowAmount);
         vm.stopPrank();
         feed.setPrice(int256(INITIAL_PRICE));
-        vm.prank(borrower);
-        market.withdraw(STANDARD_COLLATERAL_AMOUNT);
         assertEq(market.debtWithInterest(borrower), 0);
         assertEq(stock.balanceOf(borrower), INITIAL_STOCK_BALANCE);
     }

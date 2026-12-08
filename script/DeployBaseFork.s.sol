@@ -75,6 +75,8 @@ contract DeployBaseFork is Script {
                 "\n",
                 "VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS=",
                 vm.toString(address(registry)),
+                "\n",
+                "VITE_TEST_DRIVE=1",
                 "\n"
             )
         );

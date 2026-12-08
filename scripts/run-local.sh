@@ -5,7 +5,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 BASE_MAINNET_RPC_URL="${BASE_MAINNET_RPC_URL:-https://mainnet.base.org}"
-FORK_RPC_URL="${FORK_RPC_URL:-http://127.0.0.1:8545}"
+ANVIL_PORT="${ANVIL_PORT:-8545}"
+FORK_RPC_URL="${FORK_RPC_URL:-http://127.0.0.1:$ANVIL_PORT}"
 DEPLOYER_PRIVATE_KEY="${DEPLOYER_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80}"
 GOVERNANCE_DELAY="${GOVERNANCE_DELAY:-0}"
 ANVIL_CHAIN_ID="${ANVIL_CHAIN_ID:-31337}"
@@ -30,6 +31,7 @@ cleanup() {
     kill "$ANVIL_PID"
     wait "$ANVIL_PID" 2>/dev/null || true
   fi
+  rm -rf "$ROOT_DIR/.playwright-mcp" "$ROOT_DIR/frontend/test-results"
 }
 trap cleanup EXIT INT TERM
 
@@ -42,8 +44,13 @@ done
 
 echo "Starting Anvil Base Mainnet fork on chain ID $ANVIL_CHAIN_ID..."
 echo "Anvil logs: $ANVIL_LOG"
+if cast chain-id --rpc-url "$FORK_RPC_URL" >/dev/null 2>&1; then
+  echo "Anvil RPC $FORK_RPC_URL is already in use. Stop the existing node or set ANVIL_PORT to a free port." >&2
+  exit 1
+fi
 anvil \
   --fork-url "$BASE_MAINNET_RPC_URL" \
+  --port "$ANVIL_PORT" \
   --chain-id "$ANVIL_CHAIN_ID" \
   --disable-code-size-limit \
   -vvvv >"$ANVIL_LOG" 2>&1 &

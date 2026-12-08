@@ -20,7 +20,8 @@
         "build": "tsc --noEmit && vite build",
         "dev": "vite",
         "preview": "vite preview",
-        "test:e2e": "playwright test"
+        "test:e2e": "playwright test",
+        "posttest:e2e": "rm -rf test-results playwright-report ../.playwright-mcp"
     },
     "type": "module",
     "version": "0.1.0"

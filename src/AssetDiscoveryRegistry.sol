@@ -67,6 +67,13 @@ contract AssetDiscoveryRegistry {
     mapping(address => address) public marketOf;
     mapping(address => AssetStatus) public marketStatus;
 
+    bytes32 private constant ASSET_DECIMALS_CALL_FAILED = "ASSET_DECIMALS_CALL_FAILED";
+    bytes32 private constant ASSET_DECIMALS_MALFORMED = "ASSET_DECIMALS_MALFORMED";
+    bytes32 private constant ASSET_DECIMALS_OUT_OF_RANGE = "ASSET_DECIMALS_OUT_OF_RANGE";
+    bytes32 private constant ORACLE_DECIMALS_CALL_FAILED = "ORACLE_DECIMALS_CALL_FAILED";
+    bytes32 private constant ORACLE_DECIMALS_MALFORMED = "ORACLE_DECIMALS_MALFORMED";
+    bytes32 private constant ORACLE_DECIMALS_OUT_OF_RANGE = "ORACLE_DECIMALS_OUT_OF_RANGE";
+
     struct PendingRevocation {
         bytes32 reason;
         uint256 eta;
@@ -90,8 +97,17 @@ contract AssetDiscoveryRegistry {
     event MarketActivated(address indexed asset, address indexed market);
     event EligibleAssetRevoked(address indexed asset, bytes32 indexed reason);
 
-    error InvalidDiscovery();
-    error DuplicateDiscovery();
+    error InvalidDiscovery(
+        uint256 entryIndex,
+        bytes32 discoveryId,
+        address asset,
+        address oracle,
+        string symbol,
+        bytes32 reason
+    );
+    error DuplicateDiscovery(
+        uint256 entryIndex, bytes32 discoveryId, address asset, bytes32 existingDiscoveryId, address existingAsset
+    );
     error UnknownAsset();
     error InvalidStatus();
     error InvalidMarket();
@@ -127,46 +143,75 @@ contract AssetDiscoveryRegistry {
         string calldata name,
         string calldata metadataUri
     ) external onlyRiskGovernance {
-        _recordDiscovery(discoveryId, asset, oracle_, symbol, name, metadataUri);
+        _recordDiscovery(
+            0, DiscoveryInput(discoveryId, asset, oracle_, symbol, name, metadataUri)
+        );
     }
 
     /// @notice Batch-register Base B20 catalog entries with their Chainlink NAV feeds.
     function recordDiscoveryBatch(DiscoveryInput[] calldata entries) external onlyRiskGovernance {
         for (uint256 i; i < entries.length; ++i) {
-            DiscoveryInput calldata entry = entries[i];
-            _recordDiscovery(
-                entry.discoveryId, entry.asset, entry.oracle, entry.symbol, entry.name, entry.metadataUri
+            _recordDiscovery(i, entries[i]);
+        }
+    }
+
+    function _recordDiscovery(uint256 entryIndex, DiscoveryInput memory entry) internal {
+        _validateDiscovery(entryIndex, entry);
+        discoveryRecords[entry.discoveryId] = DiscoveryRecord(
+            entry.discoveryId, entry.asset, entry.symbol, entry.name, entry.metadataUri, block.timestamp
+        );
+        discoveryIdOf[entry.asset] = entry.discoveryId;
+        oracleOf[entry.asset] = entry.oracle;
+        assetStatus[entry.asset] = AssetStatus.Eligible;
+        catalogedAssets.push(entry.asset);
+        _emitDiscovery(entry);
+    }
+
+    function _validateDiscovery(uint256 entryIndex, DiscoveryInput memory entry) internal view {
+        if (
+            entry.discoveryId == bytes32(0) || entry.asset == address(0) || entry.oracle == address(0)
+                || bytes(entry.symbol).length == 0
+        ) {
+            revert InvalidDiscovery(
+                entryIndex, entry.discoveryId, entry.asset, entry.oracle, entry.symbol, "MISSING_REQUIRED_FIELD"
+            );
+        }
+        bytes32 existingDiscoveryId = discoveryIdOf[entry.asset];
+        address existingAsset = discoveryRecords[entry.discoveryId].asset;
+        if (existingAsset != address(0) || existingDiscoveryId != bytes32(0)) {
+            revert DuplicateDiscovery(entryIndex, entry.discoveryId, entry.asset, existingDiscoveryId, existingAsset);
+        }
+        _validateDecimals(entryIndex, entry, entry.asset, false);
+        _validateDecimals(entryIndex, entry, entry.oracle, true);
+    }
+
+    function _validateDecimals(uint256 entryIndex, DiscoveryInput memory entry, address target, bool oracle) internal view {
+        (bool callSucceeded, bytes memory result) =
+            target.staticcall(abi.encodeWithSelector(IERC20Metadata.decimals.selector));
+        if (!callSucceeded) {
+            revert InvalidDiscovery(
+                entryIndex, entry.discoveryId, entry.asset, entry.oracle, entry.symbol,
+                oracle ? ORACLE_DECIMALS_CALL_FAILED : ASSET_DECIMALS_CALL_FAILED
+            );
+        }
+        if (result.length < 32) {
+            revert InvalidDiscovery(
+                entryIndex, entry.discoveryId, entry.asset, entry.oracle, entry.symbol,
+                oracle ? ORACLE_DECIMALS_MALFORMED : ASSET_DECIMALS_MALFORMED
+            );
+        }
+        if (abi.decode(result, (uint8)) > 36) {
+            revert InvalidDiscovery(
+                entryIndex, entry.discoveryId, entry.asset, entry.oracle, entry.symbol,
+                oracle ? ORACLE_DECIMALS_OUT_OF_RANGE : ASSET_DECIMALS_OUT_OF_RANGE
             );
         }
     }
 
-    function _recordDiscovery(
-        bytes32 discoveryId,
-        address asset,
-        address oracle_,
-        string calldata symbol,
-        string calldata name,
-        string calldata metadataUri
-    ) internal {
-        if (discoveryId == bytes32(0) || asset == address(0) || oracle_ == address(0) || bytes(symbol).length == 0) {
-            revert InvalidDiscovery();
-        }
-        if (discoveryRecords[discoveryId].asset != address(0) || discoveryIdOf[asset] != bytes32(0)) {
-            revert DuplicateDiscovery();
-        }
-        (bool metadataCallSucceeded, bytes memory metadataResult) =
-            asset.staticcall(abi.encodeWithSelector(IERC20Metadata.decimals.selector));
-        if (!metadataCallSucceeded || metadataResult.length < 32 || abi.decode(metadataResult, (uint8)) > 36) {
-            revert InvalidDiscovery();
-        }
-        if (_oracleDecimals(oracle_) > 36) revert InvalidMarket();
-
-        discoveryRecords[discoveryId] = DiscoveryRecord(discoveryId, asset, symbol, name, metadataUri, block.timestamp);
-        discoveryIdOf[asset] = discoveryId;
-        oracleOf[asset] = oracle_;
-        assetStatus[asset] = AssetStatus.Eligible;
-        catalogedAssets.push(asset);
-        emit AssetDiscovered(discoveryId, asset, oracle_, symbol, name, metadataUri);
+    function _emitDiscovery(DiscoveryInput memory entry) internal {
+        emit AssetDiscovered(
+            entry.discoveryId, entry.asset, entry.oracle, entry.symbol, entry.name, entry.metadataUri
+        );
     }
 
     /// @notice Permissionlessly deploy and activate an Isolated Market for any eligible catalog asset.
@@ -304,9 +349,4 @@ contract AssetDiscoveryRegistry {
         return marketStatus[market] == AssetStatus.Active;
     }
 
-    function _oracleDecimals(address oracle_) private view returns (uint8 decimals) {
-        (bool ok, bytes memory result) = oracle_.staticcall(abi.encodeWithSignature("decimals()"));
-        if (!ok || result.length < 32) revert InvalidMarket();
-        decimals = abi.decode(result, (uint8));
-    }
 }

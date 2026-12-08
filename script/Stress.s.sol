@@ -2,8 +2,8 @@
 pragma solidity ^0.8.20;
 
 import {Script, console} from "forge-std/Script.sol";
-import {MockStockToken} from "../src/MockStockToken.sol";
-import {MockPriceFeed} from "../src/MockPriceFeed.sol";
+import {MockStockToken} from "../test/MockStockToken.sol";
+import {MockPriceFeed} from "../test/MockPriceFeed.sol";
 
 /// @notice Stress scenario for the demo: an overnight price gap plus paused
 /// collateral transfers. Run AFTER Deploy.s.sol, as the mock owner:

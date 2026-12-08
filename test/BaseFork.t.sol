@@ -147,7 +147,6 @@ contract BaseForkTest is Test {
         market.repay(owed);
         assertEq(market.debtWithInterest(borrower), 0);
 
-        market.withdraw(collateralAmount);
         assertEq(IERC20(TSLAC).balanceOf(borrower), collateralAmount);
         vm.stopPrank();
     }

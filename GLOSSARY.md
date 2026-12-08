@@ -40,6 +40,10 @@ _Avoid_: Unfunded debt, reserved loan
 The portion of a borrow request that has been matched with market liquidity and is accruing interest.
 _Avoid_: Pending debt
 
+**Proportional Collateral Refund**:
+The eligible collateral returned in the same transaction as a repayment, calculated as the repaid debt fraction of the borrower's remaining collateral; full repayment returns all remaining collateral.
+_Avoid_: Collateral bonus, lender-specific collateral
+
 **Available Cash**:
 Stablecoin held by an isolated market that is not currently represented by funded borrower debt and remains available under the market's withdrawal rules.
 _Avoid_: Idle funds
