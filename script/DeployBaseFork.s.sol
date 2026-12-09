@@ -6,6 +6,14 @@ import {stdJson} from "forge-std/StdJson.sol";
 import {AssetDiscoveryRegistry} from "../src/AssetDiscoveryRegistry.sol";
 import {StonkLend} from "../src/StonkLend.sol";
 import {StonkLendFactory} from "../src/StonkLendFactory.sol";
+import {MockPriceFeed} from "../test/MockPriceFeed.sol";
+
+interface IPriceFeedSnapshot {
+    function latestRoundData()
+        external
+        view
+        returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound);
+}
 
 /// @notice Deploy StonkLend onto a local Base Mainnet Anvil fork (`chainId == 31337`).
 /// Reads the Coinbase B20 + Chainlink NAV catalog from `CATALOG_PATH` (default
@@ -25,6 +33,7 @@ contract DeployBaseFork is Script {
         string memory json = vm.readFile(catalogPath);
         address usdc = json.readAddress(".canonicalStablecoin");
         uint256 count = json.readUint(".entryCount");
+        bool useMockOracles = vm.envOr("MOCK_ORACLES", false);
 
         AssetDiscoveryRegistry.DiscoveryInput[] memory inputs =
             new AssetDiscoveryRegistry.DiscoveryInput[](count);
@@ -42,6 +51,12 @@ contract DeployBaseFork is Script {
         }
 
         vm.startBroadcast();
+        if (useMockOracles) {
+            for (uint256 i; i < count; ++i) {
+                (, int256 answer,,,) = IPriceFeedSnapshot(inputs[i].oracle).latestRoundData();
+                inputs[i].oracle = address(new MockPriceFeed(answer));
+            }
+        }
         AssetDiscoveryRegistry registry = new AssetDiscoveryRegistry(governanceDelay, usdc);
         StonkLend implementation = new StonkLend();
         StonkLendFactory factory = new StonkLendFactory(address(implementation));
@@ -63,6 +78,7 @@ contract DeployBaseFork is Script {
         console.log("StonkLendFactory:", address(factory));
         console.log("StonkLend implementation:", address(implementation));
         console.log("Cataloged Base B20 assets:", count);
+        console.log("Mutable local mock oracles:", useMockOracles);
         console.log("RiskGovernance:", msg.sender);
 
         vm.writeFile(

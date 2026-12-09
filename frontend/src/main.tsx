@@ -14,10 +14,20 @@ import {
 import { formatUnits, parseUnits, type Address } from "viem";
 import { appChain, config, isTestWalletMode, walletAddresses, walletNames } from "./walletConfig";
 import { assetDiscoveryRegistryAbi } from "./assetDiscoveryRegistryAbi";
-import { mockUsdcAbi, stonkLendAbi } from "./abi";
+import { mockPriceFeedAbi, mockUsdcAbi, stonkLendAbi } from "./abi";
 import "./style.css";
 
-type Market = { asset: Address; market: Address; symbol: string; name: string; status: number };
+type Market = { asset: Address; market: Address; oracle: Address; symbol: string; name: string; status: number };
+type MarketQuote = {
+  price: bigint;
+  updatedAt: bigint;
+  oracleDecimals: number;
+  maxPriceAge: bigint;
+  state: number;
+  reason: number;
+  oracleHealthy: boolean;
+  transfersLive: boolean;
+};
 type ViewMode = "borrower" | "lender";
 type MarketSummary = {
   walletCollateral: bigint;
@@ -83,6 +93,7 @@ const queryClient = new QueryClient();
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const DEFAULT_LIQUIDATION_THRESHOLD_BPS = 6_500n;
+const DEFAULT_MAX_PRICE_AGE = 72n * 60n * 60n;
 
 function short(address?: Address) {
   return address ? `${address.slice(0, 6)}…${address.slice(-4)}` : "Not connected";
@@ -111,6 +122,8 @@ function App() {
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
   const [markets, setMarkets] = useState<Market[]>([]);
+  const [marketQuotes, setMarketQuotes] = useState<Record<string, MarketQuote>>({});
+  const [now, setNow] = useState(() => Date.now());
   const [marketSummaries, setMarketSummaries] = useState<Record<string, MarketSummary>>({});
   const [selectedMarket, setSelectedMarket] = useState<Market>();
   const [assetDecimals, setAssetDecimals] = useState(8);
@@ -276,13 +289,19 @@ function App() {
   };
 
   useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 10_000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
     if (!catalog.data) return;
-    const [assets, symbols, names, , marketAddresses, statuses] = catalog.data as [
+    const [assets, symbols, names, oracles, marketAddresses, statuses] = catalog.data as [
       Address[], string[], string[], Address[], Address[], number[],
     ];
     const catalogMarkets = assets.map((asset, index) => ({
       asset,
       market: marketAddresses[index],
+      oracle: oracles[index],
       symbol: symbols[index],
       name: names[index],
       status: statuses[index],
@@ -290,6 +309,49 @@ function App() {
     setMarkets(catalogMarkets);
     setSelectedMarket((current) => catalogMarkets.find((market) => market.asset === current?.asset) || catalogMarkets[0]);
   }, [catalog.data]);
+
+  useEffect(() => {
+    if (!publicClient || markets.length === 0) {
+      setMarketQuotes({});
+      return;
+    }
+    let cancelled = false;
+    void Promise.all(markets.map(async (market) => {
+      const [roundData, oracleDecimals] = await Promise.all([
+        publicClient.readContract({ address: market.oracle, abi: mockPriceFeedAbi, functionName: "latestRoundData" }),
+        publicClient.readContract({ address: market.oracle, abi: mockPriceFeedAbi, functionName: "decimals" }),
+      ]);
+      const [, answer, , updatedAt] = roundData as readonly [bigint, bigint, bigint, bigint, bigint];
+      let maxPriceAge = DEFAULT_MAX_PRICE_AGE;
+      let state = 0;
+      let reason = 0;
+      let oracleHealthy = true;
+      let transfersLive = true;
+      if (market.market !== ZERO_ADDRESS) {
+        [maxPriceAge, [state, reason, oracleHealthy, transfersLive]] = await Promise.all([
+          publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "maxPriceAge" }) as Promise<bigint>,
+          publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "getMarketStatus" }) as Promise<readonly [number, number, boolean, boolean]>,
+        ]);
+      }
+      return [market.asset.toLowerCase(), {
+        price: answer,
+        updatedAt,
+        oracleDecimals: Number(oracleDecimals),
+        maxPriceAge,
+        state,
+        reason,
+        oracleHealthy,
+        transfersLive,
+      }] as const;
+    })).then((entries) => {
+      if (!cancelled) setMarketQuotes(Object.fromEntries(entries));
+    }).catch((error) => {
+      if (!cancelled) setNotice(error instanceof Error ? error.message : String(error));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [markets, publicClient, summaryRefreshKey]);
 
   useEffect(() => {
     void reload().catch((error) => setNotice(error instanceof Error ? error.message : String(error)));
@@ -410,12 +472,13 @@ function App() {
   const refreshCatalog = async () => {
     const refreshedCatalog = await catalog.refetch();
     if (!refreshedCatalog.data) return;
-    const [assets, symbols, names, , marketAddresses, statuses] = refreshedCatalog.data as [
+    const [assets, symbols, names, oracles, marketAddresses, statuses] = refreshedCatalog.data as [
       Address[], string[], string[], Address[], Address[], number[],
     ];
     const refreshedMarkets = assets.map((asset, index) => ({
       asset,
       market: marketAddresses[index],
+      oracle: oracles[index],
       symbol: symbols[index],
       name: names[index],
       status: statuses[index],
@@ -663,6 +726,16 @@ function App() {
           : "Loading position…";
   const positionMessage = notice === "Select a wallet and market." ? positionStatus : notice;
   const selectedSummary = selectedMarket ? summaryFor(selectedMarket) : undefined;
+  const selectedQuote = selectedMarket ? marketQuotes[selectedMarket.asset.toLowerCase()] : undefined;
+  const quoteAgeSeconds = (quote: MarketQuote) => Math.max(0, Math.floor(now / 1000) - Number(quote.updatedAt));
+  const isQuoteStale = (quote: MarketQuote) => BigInt(quoteAgeSeconds(quote)) > quote.maxPriceAge;
+  const isMarketImpaired = (quote: MarketQuote) => quote.state !== 0 || quote.reason !== 0 || !quote.oracleHealthy || !quote.transfersLive || isQuoteStale(quote);
+  const formatAge = (seconds: number) => {
+    if (seconds < 60) return `${seconds}s`;
+    if (seconds < 3_600) return `${Math.floor(seconds / 60)}m`;
+    if (seconds < 86_400) return `${Math.floor(seconds / 3_600)}h`;
+    return `${Math.floor(seconds / 86_400)}d`;
+  };
   const pendingBorrowDemand = selectedSummary?.pendingBorrow ?? 0n;
   const depositLimit = selectedSummary?.walletCollateral ?? walletCollateralBalance;
   const hasDepositedCollateral = position !== undefined && position[0] > 0n;
@@ -893,6 +966,7 @@ function App() {
           {marketMenuOpen && <div className="market-menu-list" role="listbox" aria-label="Select market">
             {markets.map((market) => {
               const summary = summaryFor(market);
+              const quote = marketQuotes[market.asset.toLowerCase()];
               const hasSpareCollateral = viewMode === "lender" && summary !== undefined && summary.pendingBorrow > 0n;
               const hasUnlentUsdc = viewMode === "borrower" && summary !== undefined && summary.unlentLiquidity > 0n;
               return <button
@@ -907,6 +981,9 @@ function App() {
                 }}
               >
                 <span><strong>{market.symbol}</strong> ({market.name})</span>
+                <span className={quote && isMarketImpaired(quote) ? "market-option-status market-option-status-impaired" : "market-option-status"}>
+                  {quote ? (isMarketImpaired(quote) ? "Market impaired" : "Market active") : "Loading market status…"}
+                </span>
                 {summary && <span>
                   {summary.unfundedCollateral > 0n || (summary.unlentLiquidity === 0n && viewMode === "lender")
                     ? <>Market idle collateral: <DisplayAmount value={summary.unfundedCollateral} decimals={summary.assetDecimals} /> {market.symbol}</>
@@ -929,6 +1006,20 @@ function App() {
             })}
           </div>}
         </div>
+        {selectedMarket && <div
+          className={`market-data-card market-data-selected ${selectedQuote && isQuoteStale(selectedQuote) ? "market-data-stale" : ""}`}
+          aria-label={`${selectedMarket.symbol} market price`}
+          data-testid={`market-data-${selectedMarket.symbol}`}
+        >
+          <div><strong>{selectedMarket.symbol}</strong><span>{selectedMarket.name}</span></div>
+          {selectedQuote
+            ? <>
+              <strong className="market-price"><DisplayAmount value={selectedQuote.price} decimals={selectedQuote.oracleDecimals} /> USD</strong>
+              <span className={isQuoteStale(selectedQuote) ? "market-age-stale" : ""}>Price age {formatAge(quoteAgeSeconds(selectedQuote))} · threshold {formatAge(Number(selectedQuote.maxPriceAge))}</span>
+              <span className={isMarketImpaired(selectedQuote) ? "market-status-impaired" : "market-status-healthy"}>{isMarketImpaired(selectedQuote) ? "Market impaired" : "Market active"}</span>
+            </>
+            : <span>Loading price and market status…</span>}
+        </div>}
       </section>
       {selectedMarket ? <div className="dashboard-grid">
         {viewMode === "borrower" && <section className="panel">

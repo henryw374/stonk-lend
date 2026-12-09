@@ -222,3 +222,47 @@ code { font-size: .85em; }
   color: var(--accent, #0b6bcb);
   font-size: 0.85rem;
 }
+.market-data-selected {
+  margin-top: 16px;
+}
+.market-data-card {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid #dfe8dc;
+  border-radius: 9px;
+  background: #f7faf6;
+}
+.market-data-card > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.market-data-card > span {
+  color: #68766d;
+  font-size: .78rem;
+}
+.market-price {
+  font-size: 1.15rem;
+}
+.market-data-stale {
+  border-color: #e5b8b1;
+  background: #fff7f5;
+}
+.market-age-stale, .market-status-impaired {
+  color: #a63d31 !important;
+  font-weight: 700;
+}
+.market-status-healthy {
+  color: #277144 !important;
+  font-weight: 700;
+}
+.market-option-status {
+  color: #277144 !important;
+  font-size: .75rem !important;
+  font-weight: 700;
+}
+.market-option-status-impaired {
+  color: #a63d31 !important;
+}

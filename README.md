@@ -207,10 +207,10 @@ generated ABI entries.
 
 For the mAAPL market:
 
-1. Deposit 10 mAAPL at $250, worth $2,500.
-2. Borrow up to $1,250 USDC; the demo normally borrows $500.
-3. Repay principal and accrued simple interest.
-4. Withdraw collateral after the position is safe or fully repaid.
+1. as wallet b, deposit AAPL in borrower view
+2. as wallet c, lend against the AAPL collateral from lender view
+3. Play around with changing safety margin as borrower to see how it affects LTV
+4. change the price of AAPL by running `scripts/set-local-price.sh AAPL 175`
 5. Run the stress scenario to model an overnight price gap and paused
    collateral transfers.
 
@@ -271,3 +271,41 @@ unpauses the token.
   lending infrastructure.
 - Real tokenized stocks still require issuer, compliance, transfer, custody,
   and oracle due diligence before any production use.
+
+  For the local Base fork, simulate a stale-oracle impairment like this:
+
+RPC_URL=http://127.0.0.1:8545
+PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+MARKET=0x... # target market address
+
+Advance Anvil past the default 72-hour threshold:
+
+cast rpc --rpc-url "$RPC_URL" evm_increaseTime 259201
+cast rpc --rpc-url "$RPC_URL" evm_mine
+
+Persist the impairment on the market:
+
+cast send "$MARKET" "refreshMarketState()" \
+  --rpc-url "$RPC_URL" \
+  --private-key "$PRIVATE_KEY"
+
+Verify it:
+
+cast call "$MARKET" \
+  "getMarketStatus()(uint8,uint8,bool,bool)" \
+  --rpc-url "$RPC_URL"
+
+Expected result is state 1 (Impaired) and reason 1 (StaleOracle).
+
+To restore the market, reset the mock oracle price using:
+
+scripts/set-local-price.sh AAPL 175
+
+Then recover the market through the governance account:
+
+cast send "$MARKET" "recoverMarket()" \
+  --rpc-url "$RPC_URL" \
+  --private-key "$PRIVATE_KEY"
+
+For collateral-transfer impairment instead, pause the mock stock token, then call refreshMarketState(); the reason will be CollateralTransfersPaused.
+
