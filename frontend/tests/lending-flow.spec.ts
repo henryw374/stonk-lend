@@ -37,17 +37,19 @@ test("a borrower action activates an eligible market without a separate activati
   await page.getByRole("button", { name: "Wallet B" }).click();
   await openMarket(page, "AAPL");
   await expect(page.getByRole("heading", { name: "Unwind position" })).toBeHidden();
-  await expect(page.getByRole("button", { name: "Deposit collateral and borrow" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Deposit Collateral" })).toBeDisabled();
   await page.getByLabel("Collateral amount").fill("1");
-  await expect(page.getByRole("button", { name: "Deposit collateral and borrow" })).toBeEnabled();
-  await page.getByRole("button", { name: "Deposit collateral and borrow" }).click();
-  await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
+  await expect(page.getByLabel("Safety margin for first borrow")).toHaveValue("15.00");
+  await page.getByLabel("Safety margin for first borrow").fill("20");
+  await expect(page.getByRole("button", { name: "Deposit Collateral" })).toBeEnabled();
+  await page.getByRole("button", { name: "Deposit Collateral" }).click();
+  await expect(page.getByTestId("transaction-status")).toContainText("confirmed", { timeout: 20_000 });
   await expect(page.getByLabel("Collateral amount")).toHaveValue("0");
   await expect(page.getByText(/Wallet collateral:/)).toBeVisible();
   await expect(page.getByText("Estimated idle collateral: 100.00%")).toBeVisible();
   await expect(page.getByText(/Current LTV: [0-9.]+%/)).toBeVisible();
-  await expect(page.getByText(/effective borrow LTV: 50.00%/)).toBeVisible();
-  await expect(page.getByLabel("Safety margin")).toHaveValue("15.00");
+  await expect(page.getByText(/effective borrow LTV: 45.00%/)).toBeVisible();
+  await expect(page.getByLabel("Safety margin")).toHaveValue("20.00");
   await expect(page.getByText(/Expected initial borrowing capacity:/)).toBeVisible();
   await expect(page.getByText(/Borrowed now:/)).toBeVisible();
   await expect(page.getByText(/Will be borrowed when liquidity arrives:/)).toBeVisible();
@@ -62,10 +64,10 @@ test("a borrower waits for another wallet to supply this isolated market", async
     await openMarket(page, "AAPL");
     await page.getByLabel("Collateral amount").fill("999999");
     await expect(page.getByText(/exceeds wallet collateral/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Deposit collateral and borrow" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Deposit Collateral" })).toBeDisabled();
     await page.getByLabel("Collateral amount").fill("1");
-    await page.getByRole("button", { name: "Deposit collateral and borrow" }).click();
-    await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
+    await page.getByRole("button", { name: "Deposit Collateral" }).click();
+    await expect(page.getByTestId("transaction-status")).toContainText("confirmed", { timeout: 20_000 });
   });
 
   await test.step("The UI explains that the borrower is awaiting liquidity", async () => {
@@ -115,7 +117,7 @@ test("a borrower can repay debt and trigger pending demand matching", async ({ p
     await page.getByLabel("USDC to repay").fill("50");
     await expect(page.getByText(/Expected collateral refund:/)).toBeVisible();
     await page.getByRole("button", { name: "Repay USDC only" }).click();
-    await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
+    await expect(page.getByTestId("transaction-status")).toContainText("confirmed", { timeout: 20_000 });
     await expect(page.getByLabel("USDC to repay")).toHaveValue("0");
     await expect(page.getByText(/Deposited collateral: [1-9]/)).toBeVisible();
   });
@@ -178,7 +180,7 @@ test("positions remain isolated when the borrower changes markets", async ({ pag
   await openMarket(page, "AAPL");
   await expect(page.getByRole("button", { name: "Deposit USDC and match loans" })).toBeHidden();
   await page.getByLabel("Collateral amount").fill("1");
-  await page.getByRole("button", { name: "Deposit collateral and borrow" }).click();
+  await page.getByRole("button", { name: "Deposit Collateral" }).click();
   await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
   await expect(page.getByText(/Deposited collateral: [1-9]/)).toBeVisible();
 

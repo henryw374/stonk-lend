@@ -454,12 +454,103 @@ function App() {
     }
   };
 
+  const firstBorrowWithSafetyMargin = async (marginBps: bigint) => {
+    if (!selectedMarket || !registryAddress || !depositValue || !publicClient || !address) return;
+    setBusy(true);
+    try {
+      let marketAddress = selectedMarket.market;
+      if (marketAddress === ZERO_ADDRESS) {
+        setNotice("Activating market…");
+        const activationHash = await writeContractAsync({
+          address: registryAddress,
+          abi: assetDiscoveryRegistryAbi,
+          functionName: "activateMarket",
+          args: [selectedMarket.asset],
+        });
+        const activationReceipt = await publicClient.waitForTransactionReceipt({ hash: activationHash });
+        if (activationReceipt.status !== "success") throw new Error("Market activation reverted.");
+        marketAddress = await publicClient.readContract({
+          address: registryAddress,
+          abi: assetDiscoveryRegistryAbi,
+          functionName: "marketOf",
+          args: [selectedMarket.asset],
+        }) as Address;
+      }
+
+      setNotice("Setting safety margin…");
+      const marginHash = await writeContractAsync({
+        address: marketAddress,
+        abi: stonkLendAbi,
+        functionName: "setSafetyMarginBps",
+        args: [marginBps],
+        gas: 1_000_000n,
+      });
+      const marginReceipt = await publicClient.waitForTransactionReceipt({ hash: marginHash });
+      if (marginReceipt.status !== "success") throw new Error("Safety margin update reverted.");
+
+      const allowance = await publicClient.readContract({
+        address: selectedMarket.asset,
+        abi: mockUsdcAbi,
+        functionName: "allowance",
+        args: [address!, marketAddress],
+      }) as bigint;
+      if (allowance < depositValue) {
+        setNotice("Approving collateral…");
+        const approvalHash = await writeContractAsync({
+          address: selectedMarket.asset,
+          abi: mockUsdcAbi,
+          functionName: "approve",
+          args: [marketAddress, (1n << 256n) - 1n],
+        });
+        const approvalReceipt = await publicClient.waitForTransactionReceipt({ hash: approvalHash });
+        if (approvalReceipt.status !== "success") throw new Error("Collateral approval reverted.");
+      }
+
+      setNotice("Deposit Collateral…");
+      const borrowHash = await writeContractAsync({
+        address: marketAddress,
+        abi: stonkLendAbi,
+        functionName: "depositAndBorrow",
+        args: [depositValue, MAX_UINT256],
+        gas: 1_000_000n,
+      });
+      const borrowReceipt = await publicClient.waitForTransactionReceipt({ hash: borrowHash });
+      if (borrowReceipt.status !== "success") throw new Error("Borrow transaction reverted.");
+      resetTransactionInputs();
+      setNotice("Deposit Collateral confirmed.");
+      await refreshCatalog();
+      setSummaryRefreshKey((key) => key + 1);
+      await reload();
+    } catch (error) {
+      setNotice(`Deposit Collateral failed: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const depositAndBorrow = () => {
     if (!selectedMarket || !registryAddress || !depositValue) return;
     const requestedBorrow = MAX_UINT256;
+    let marginBps: bigint | undefined;
+    if (isFirstBorrow) {
+      try {
+        marginBps = parseUnits(safetyMarginInput || "0", 2);
+      } catch {
+        setNotice("Deposit Collateral failed: enter a valid safety margin.");
+        return;
+      }
+      if (liquidationThresholdBps !== undefined && marginBps + 1_000n >= liquidationThresholdBps) {
+        setNotice("Deposit Collateral failed: effective borrow LTV must be greater than 10%.");
+        return;
+      }
+    }
+    if (isFirstBorrow) {
+      void firstBorrowWithSafetyMargin(marginBps!);
+      return;
+    }
     const spender = hasAttachedMarket ? selectedMarket.market : registryAddress;
     void approveAndWrite(
-      "Deposit collateral and borrow",
+      "Deposit Collateral",
       selectedMarket.asset,
       spender,
       depositValue,
@@ -527,6 +618,8 @@ function App() {
 
   const wrongNetwork = isConnected && chainId !== appChain.id;
   const hasAttachedMarket = Boolean(selectedMarket && selectedMarket.market !== ZERO_ADDRESS);
+  const isFirstBorrow = !hasAttachedMarket
+    || (position !== undefined && position[4] === 0n && pendingBorrowPosition === 0n);
   const selectedStablecoin = (stablecoin.data || registryStablecoin.data) as Address | undefined;
   const summaryFor = (market: Market) => marketSummaries[market.asset.toLowerCase()];
   const positionStatus = !isConnected
@@ -626,8 +719,7 @@ function App() {
     }
   })();
   const safetyMarginInvalid = safetyMarginValue === undefined
-    || liquidationThresholdBps === undefined
-    || safetyMarginValue + 1_000n >= liquidationThresholdBps;
+    || (liquidationThresholdBps !== undefined && safetyMarginValue + 1_000n >= liquidationThresholdBps);
   const maxImmediatelyLoanable = pendingBorrowDemand < supplyLimit ? pendingBorrowDemand : supplyLimit;
   const borrowerMarkets = markets.filter((market) => {
     const summary = summaryFor(market);
@@ -775,7 +867,7 @@ function App() {
       </section>
       {selectedMarket ? <div className="dashboard-grid">
         {viewMode === "borrower" && <section className="panel">
-          <div className="section-heading"><div><span className="eyebrow">BORROWER</span><h2>Deposit collateral and borrow</h2></div></div>
+          <div className="section-heading"><div><span className="eyebrow">BORROWER</span><h2>Deposit Collateral</h2></div></div>
           <label>Collateral amount<input aria-label="Collateral amount" type="number" min="0" step="any" className={depositInvalid ? "input-invalid" : ""} aria-invalid={depositInvalid} value={collateralAmount} onChange={(event) => setCollateralAmount(event.target.value)} /><button className="button button-max" type="button" aria-label="Max collateral" disabled={depositLimit === undefined || depositLimit === 0n} onClick={() => setCollateralAmount(formatUnits(depositLimit ?? 0n, assetDecimals))}>Max</button><span className={`input-hint ${depositInvalid ? "capacity-limited" : ""}`}>({depositRemaining}{depositInvalid && depositLimit !== undefined ? " — exceeds wallet collateral" : ""})</span></label>
           <div className="sub" aria-live="polite">
             {!collateralAmount.trim()
@@ -786,7 +878,11 @@ function App() {
                   ? <>Expected initial borrowing capacity: <DisplayAmount value={borrowPreview.capacity} decimals={stablecoinDecimals} /> USDC. This is below the liquidation threshold by your safety margin. Borrowed now: <DisplayAmount value={borrowPreview.fundedNow} decimals={stablecoinDecimals} /> USDC. Will be borrowed when liquidity arrives: <DisplayAmount value={borrowPreview.pendingAfter} decimals={stablecoinDecimals} /> USDC.</>
                   : "Loading borrowing preview…"}
           </div>
-          <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !depositAmountValid || depositLimit === undefined} onClick={depositAndBorrow}>Deposit collateral and borrow</button>
+          {isFirstBorrow && <label>Safety margin for first borrow (%)
+            <input aria-label="Safety margin for first borrow" type="number" min="0" step="0.01" value={safetyMarginInput} className={safetyMarginInvalid ? "input-invalid" : ""} aria-invalid={safetyMarginInvalid} onChange={(event) => setSafetyMarginInput(event.target.value)} />
+            <span className={`input-hint ${safetyMarginInvalid ? "capacity-limited" : ""}`}>Defaults to the market's current safety margin. Effective borrow LTV must stay above 10%.</span>
+          </label>}
+          <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !depositAmountValid || depositLimit === undefined || (isFirstBorrow && safetyMarginInvalid)} onClick={depositAndBorrow}>Deposit Collateral</button>
           {hasDepositedCollateral && <div className="panel panel-soft unwind-panel">
             <div className="section-heading"><div><span className="eyebrow">POSITION MANAGEMENT</span><h3>Unwind position</h3></div></div>
             <label>USDC to repay<input aria-label="USDC to repay" type="number" min="0" step="any" className={repayInvalid ? "input-invalid" : ""} aria-invalid={repayInvalid} value={repayAmount} onChange={(event) => setRepayAmount(event.target.value)} /><span className={`input-hint ${repayInvalid ? "capacity-limited" : ""}`}>({repayRemaining}{repayInvalid && repayLimit !== undefined ? " — exceeds repayable balance" : ""})</span></label>
@@ -830,11 +926,11 @@ function App() {
           <p>Deposited collateral: {position ? <DisplayAmount value={position[0]} decimals={assetDecimals} /> : "—"}</p>
           <p>Current LTV: {position ? `${formatDisplayAmount(currentLtvBps, 2)}%` : "—"} <span className="position-reference">(effective borrow LTV: {effectiveBorrowLtvBps === undefined ? "—" : `${formatDisplayAmount(effectiveBorrowLtvBps, 2)}%`})</span></p>
           {position && effectiveBorrowLtvBps !== undefined && currentLtvBps > effectiveBorrowLtvBps && <p className="capacity-limited" role="alert">Warning: current LTV exceeds your effective borrow LTV. Repay debt or reduce your safety margin before borrowing more.</p>}
-          <label>Safety margin (%)
+          {!isFirstBorrow && <label>Safety margin (%)
             <input aria-label="Safety margin" type="number" min="0" step="0.01" value={safetyMarginInput} className={safetyMarginInvalid ? "input-invalid" : ""} aria-invalid={safetyMarginInvalid} onChange={(event) => setSafetyMarginInput(event.target.value)} />
             <span className={`input-hint ${safetyMarginInvalid ? "capacity-limited" : ""}`}>Effective borrow LTV must stay above 10%.</span>
-          </label>
-          <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || safetyMarginInvalid} onClick={updateSafetyMargin}>Update safety margin</button>
+          </label>}
+          {!isFirstBorrow && <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || safetyMarginInvalid} onClick={updateSafetyMargin}>Update safety margin</button>}
           <p>Estimated idle collateral: {estimatedIdleCollateralPct === undefined ? "—" : `${formatDisplayAmount(estimatedIdleCollateralPct, 2)}%`}</p>
           <p>Funded debt: {position ? <DisplayAmount value={position[4]} decimals={stablecoinDecimals} /> : "—"} USDC</p>
           <p>Pending borrow request: {position ? <DisplayAmount value={pendingBorrowPosition} decimals={stablecoinDecimals} /> : "—"} USDC</p>

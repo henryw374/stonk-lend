@@ -12,5 +12,9 @@ in test mode, make the wallet buttons highlight if a wallet is connected. clicki
 
 ****
 
-repaying loan shouldnt leave liquidity in the market. it shouldnt leave 
-unused collateral
+'Deposit collateral and borrow' should just be called 'deposit collateral'. when matching loans, the user should not be loaned more than the 'Borrower's effective initial borrowing LTV'
+
+
+'max safe' button for 'Collateral to withdraw' should use the 'Borrower's effective initial borrowing LTV', not the max ltv
+
+on doing anything that submits a transaction, the confirmation/failure message should be appear as a modal dialog that dissappears quite quickly or can be closed. will remain open if hovered over. 

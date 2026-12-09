@@ -374,6 +374,10 @@ contract StonkLendTest is Test {
         assertGt(pending, 0);
         assertEq(market.debtWithInterest(borrower), 0);
 
+        feed.setPrice(200e8);
+        uint256 currentCapacity = market.maxBorrowable(borrower);
+        assertLt(currentCapacity, pending);
+
         address provider = makeAddr("pending-provider");
         usdc.mint(provider, pending);
         vm.startPrank(provider);
@@ -382,7 +386,8 @@ contract StonkLendTest is Test {
         vm.stopPrank();
 
         assertEq(market.pendingBorrow(borrower), 0);
-        assertEq(market.debtWithInterest(borrower), pending);
+        assertEq(market.debtWithInterest(borrower), currentCapacity);
+        assertLe(market.debtWithInterest(borrower), market.collateralValue(borrower) * market.effectiveBorrowLtvBps(borrower) / 10_000);
     }
 
     function testPreviewDepositBorrowSplitsImmediateAndPendingCapacity() public {

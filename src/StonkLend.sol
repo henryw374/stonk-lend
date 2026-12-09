@@ -862,6 +862,18 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
                 continue;
             }
             _accrue(borrower);
+            uint256 capacity = maxBorrowable(borrower);
+            if (requested > capacity) {
+                totalPendingBorrow -= requested - capacity;
+                requested = capacity;
+                pendingBorrow[borrower] = capacity;
+                emit BorrowRequestUpdated(borrower, capacity);
+            }
+            if (requested == 0) {
+                pendingBorrowQueued[borrower] = false;
+                ++pendingBorrowHead;
+                continue;
+            }
             uint256 amount = requested < cashLiquidity() ? requested : cashLiquidity();
             pendingBorrow[borrower] = requested - amount;
             totalPendingBorrow -= amount;
