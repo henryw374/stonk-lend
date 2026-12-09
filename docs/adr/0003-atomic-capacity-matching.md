@@ -49,14 +49,16 @@ available cash, and a Lender's pooled claim.
   explains that deposited collateral will be funded when a Lender supplies USDC
   without exposing market activation mechanics.
 
-### Repayment releases collateral proportionally
+### Repayment can release collateral proportionally
 
-- Repaying funded debt returns collateral in the same transaction.
-- A partial repayment returns the same fraction of the borrower's remaining
-  collateral as the amount repaid represents of total debt, including accrued
-  interest.
-- Full repayment returns all remaining collateral. The repayment also continues
-  to return liquidity to the market and trigger pending-borrow matching.
+- Repaying funded debt may either return collateral in the same transaction or
+  retain the collateral for a separate withdrawal.
+- The collateral-returning action returns the same fraction of the borrower's
+  remaining collateral as the amount repaid represents of total debt, including
+  accrued interest.
+- Full repayment with collateral withdrawal returns all remaining collateral.
+  Repayment-only leaves collateral deposited while still returning liquidity to
+  the market and triggering pending-borrow matching.
 - The UI previews the expected collateral refund for a valid repayment amount;
   the onchain calculation is authoritative if interest accrues between preview
   and execution.

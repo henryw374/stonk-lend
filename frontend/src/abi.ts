@@ -1322,6 +1322,19 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "repayOnly",
+    "inputs": [
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "riskGovernance",
     "inputs": [],
     "outputs": [

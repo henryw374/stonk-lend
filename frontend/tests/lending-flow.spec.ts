@@ -45,6 +45,8 @@ test("a borrower action activates an eligible market without a separate activati
   await expect(page.getByLabel("Collateral amount")).toHaveValue("0");
   await expect(page.getByText(/Wallet collateral:/)).toBeVisible();
   await expect(page.getByText("Estimated idle collateral: 100.00%")).toBeVisible();
+  await expect(page.getByText(/Current LTV: [0-9.]+%/)).toBeVisible();
+  await expect(page.getByText(/max LTV: 65.00%/)).toBeVisible();
   await expect(page.getByText(/Expected initial borrowing capacity:/)).toBeVisible();
   await expect(page.getByText(/Borrowed now:/)).toBeVisible();
   await expect(page.getByText(/Will be borrowed when liquidity arrives:/)).toBeVisible();
@@ -108,16 +110,17 @@ test("a borrower can repay debt and trigger pending demand matching", async ({ p
   await test.step("The borrower repays part of the outstanding USDC debt", async () => {
     await page.getByLabel("USDC to repay").fill("999999");
     await expect(page.getByText(/exceeds repayable balance/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Repay USDC" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Repay USDC and withdraw collateral" })).toBeDisabled();
     await page.getByLabel("USDC to repay").fill("50");
     await expect(page.getByText(/Expected collateral refund:/)).toBeVisible();
-    await page.getByRole("button", { name: "Repay USDC" }).click();
+    await page.getByRole("button", { name: "Repay USDC only" }).click();
     await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
     await expect(page.getByLabel("USDC to repay")).toHaveValue("0");
+    await expect(page.getByText(/Deposited collateral: [1-9]/)).toBeVisible();
   });
 
   await test.step("The borrower repays and returned liquidity matches pending demand", async () => {
-    await page.getByRole("button", { name: "Repay all" }).click();
+    await page.getByRole("button", { name: "Repay all and withdraw collateral" }).click();
     await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
     await expect(page.getByText(/Funded debt: [1-9]/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Unwind position" })).toBeHidden();

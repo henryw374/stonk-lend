@@ -891,6 +891,14 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     }
 
     function repay(uint256 amount) external nonReentrant {
+        _repay(amount, true);
+    }
+
+    function repayOnly(uint256 amount) external nonReentrant {
+        _repay(amount, false);
+    }
+
+    function _repay(uint256 amount, bool withdrawCollateral) internal {
         if (amount == 0) revert ZeroAmount();
         _accrueMarket();
         _accrue(msg.sender);
@@ -904,14 +912,16 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         _reduceInterestAccounting(toInterest);
         position.principal -= amount - toInterest;
         totalPrincipal -= amount - toInterest;
-        uint256 collateralToReturn =
-            amount == totalOwed ? position.collateral : Math.mulDiv(position.collateral, amount, totalOwed);
         canonicalStablecoin.safeTransferFrom(msg.sender, address(this), amount);
-        if (collateralToReturn > 0 && _transfersLive()) {
-            position.collateral -= collateralToReturn;
-            if (pendingBorrow[msg.sender] > 0) _refreshPendingBorrow(msg.sender);
-            eligibleAsset.safeTransfer(msg.sender, collateralToReturn);
-            emit Withdrawn(msg.sender, collateralToReturn);
+        if (withdrawCollateral) {
+            uint256 collateralToReturn =
+                amount == totalOwed ? position.collateral : Math.mulDiv(position.collateral, amount, totalOwed);
+            if (collateralToReturn > 0 && _transfersLive()) {
+                position.collateral -= collateralToReturn;
+                if (pendingBorrow[msg.sender] > 0) _refreshPendingBorrow(msg.sender);
+                eligibleAsset.safeTransfer(msg.sender, collateralToReturn);
+                emit Withdrawn(msg.sender, collateralToReturn);
+            }
         }
         _matchPendingBorrowers();
         _checkpointRate();

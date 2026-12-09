@@ -120,6 +120,7 @@ function App() {
   const [liquidity, setLiquidity] = useState<bigint>();
   const [liquidityClaim, setLiquidityClaim] = useState<bigint>();
   const [availableLiquidityWithdrawal, setAvailableLiquidityWithdrawal] = useState<bigint>();
+  const [maxLtvBps, setMaxLtvBps] = useState<bigint>();
   const [collateralAmount, setCollateralAmount] = useState("");
   const [supplyAmount, setSupplyAmount] = useState("");
   const [repayAmount, setRepayAmount] = useState("");
@@ -189,6 +190,7 @@ function App() {
       setLiquidity(undefined);
       setLiquidityClaim(undefined);
       setAvailableLiquidityWithdrawal(undefined);
+      setMaxLtvBps(undefined);
       return;
     }
     const [currentPosition, currentPendingBorrow, currentLiquidity, currentClaim, currentAvailableWithdrawal, rawMarketPrice, rawLiquidationThresholdBps, rawMaxLtvBps, rawOracleDecimals] = await Promise.all([
@@ -213,6 +215,7 @@ function App() {
     const currentPrice = rawMarketPrice as bigint;
     const currentLiquidationThresholdBps = rawLiquidationThresholdBps as bigint;
     const currentMaxLtvBps = rawMaxLtvBps as bigint;
+    setMaxLtvBps(currentLiquidationThresholdBps);
     const collateral = typedPosition?.[0] ?? 0n;
     const debt = typedPosition?.[4] ?? 0n;
     const requiredCollateral = minimumCollateralForDebt(
@@ -581,6 +584,7 @@ function App() {
   const lenderClaim = liquidityClaim ?? 0n;
   const lenderAvailable = availableLiquidityWithdrawal ?? 0n;
   const lenderLoanedOut = lenderClaim > lenderAvailable ? lenderClaim - lenderAvailable : 0n;
+  const currentLtvBps = position && position[1] > 0n ? (position[4] * 10_000n) / position[1] : 0n;
   const maxImmediatelyLoanable = pendingBorrowDemand < supplyLimit ? pendingBorrowDemand : supplyLimit;
   const borrowerMarkets = markets.filter((market) => {
     const summary = summaryFor(market);
@@ -745,8 +749,9 @@ function App() {
             <label>USDC to repay<input aria-label="USDC to repay" type="number" min="0" step="any" className={repayInvalid ? "input-invalid" : ""} aria-invalid={repayInvalid} value={repayAmount} onChange={(event) => setRepayAmount(event.target.value)} /><span className={`input-hint ${repayInvalid ? "capacity-limited" : ""}`}>({repayRemaining}{repayInvalid && repayLimit !== undefined ? " — exceeds repayable balance" : ""})</span></label>
             <p className="sub">Expected collateral refund: {expectedCollateralRefund === undefined ? "—" : <><DisplayAmount value={expectedCollateralRefund} decimals={assetDecimals} /> {selectedMarket.symbol}</>}</p>
             <div className="row">
-              <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || !selectedStablecoin || repayEmpty || repayInvalid || repayLimit === undefined} onClick={() => approveAndWrite("Repay USDC", selectedStablecoin!, selectedMarket.market, repayValue!, async () => writeContractAsync({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "repay", args: [repayValue!], gas: 1_000_000n }))}>Repay USDC</button>
-              <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || !selectedStablecoin || !position || position[4] === 0n || repayLimit === undefined || repayLimit !== position[4]} onClick={() => approveAndWrite("Repay all USDC", selectedStablecoin!, selectedMarket.market, MAX_UINT256, async () => writeContractAsync({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "repay", args: [MAX_UINT256], gas: 1_000_000n }))}>Repay all</button>
+              <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || !selectedStablecoin || repayEmpty || repayInvalid || repayLimit === undefined} onClick={() => approveAndWrite("Repay USDC and withdraw collateral", selectedStablecoin!, selectedMarket.market, repayValue!, async () => writeContractAsync({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "repay", args: [repayValue!], gas: 1_000_000n }))}>Repay USDC and withdraw collateral</button>
+              <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || !selectedStablecoin || repayEmpty || repayInvalid || repayLimit === undefined} onClick={() => approveAndWrite("Repay USDC only", selectedStablecoin!, selectedMarket.market, repayValue!, async () => writeContractAsync({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "repayOnly", args: [repayValue!], gas: 1_000_000n }))}>Repay USDC only</button>
+              <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || !selectedStablecoin || !position || position[4] === 0n || repayLimit === undefined || repayLimit !== position[4]} onClick={() => approveAndWrite("Repay all USDC and withdraw collateral", selectedStablecoin!, selectedMarket.market, MAX_UINT256, async () => writeContractAsync({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "repay", args: [MAX_UINT256], gas: 1_000_000n }))}>Repay all and withdraw collateral</button>
             </div>
             <label>Collateral to withdraw<input aria-label="Collateral to withdraw" type="number" min="0" step="any" className={withdrawCollateralInvalid ? "input-invalid" : ""} aria-invalid={withdrawCollateralInvalid} value={withdrawCollateralAmount} onChange={(event) => {
               setWithdrawMaxSafeSelected(false);
@@ -780,6 +785,7 @@ function App() {
           <div className="section-heading"><div><span className="eyebrow">POSITION</span><h2>Current account</h2></div></div>
           <p>Wallet collateral: <DisplayAmount value={walletCollateralBalance} decimals={assetDecimals} /></p>
           <p>Deposited collateral: {position ? <DisplayAmount value={position[0]} decimals={assetDecimals} /> : "—"}</p>
+          <p>Current LTV: {position ? `${formatDisplayAmount(currentLtvBps, 2)}%` : "—"} <span className="position-reference">(max LTV: {maxLtvBps === undefined ? "—" : `${formatDisplayAmount(maxLtvBps, 2)}%`})</span></p>
           <p>Estimated idle collateral: {estimatedIdleCollateralPct === undefined ? "—" : `${formatDisplayAmount(estimatedIdleCollateralPct, 2)}%`}</p>
           <p>Funded debt: {position ? <DisplayAmount value={position[4]} decimals={stablecoinDecimals} /> : "—"} USDC</p>
           <p>Pending borrow request: {position ? <DisplayAmount value={pendingBorrowPosition} decimals={stablecoinDecimals} /> : "—"} USDC</p>

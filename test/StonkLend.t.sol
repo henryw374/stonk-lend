@@ -148,6 +148,21 @@ contract StonkLendTest is Test {
         assertEq(stock.balanceOf(borrower), INITIAL_STOCK_BALANCE);
     }
 
+    function testRepayOnlyKeepsCollateralLocked() public {
+        uint256 borrowAmount = 1_000e6;
+        uint256 repayAmount = 250e6;
+        vm.startPrank(borrower);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(borrowAmount);
+        uint256 stockBalanceBefore = stock.balanceOf(borrower);
+        market.repayOnly(repayAmount);
+        vm.stopPrank();
+
+        assertEq(stock.balanceOf(borrower), stockBalanceBefore);
+        assertEq(market.getCollateralBalance(borrower), STANDARD_COLLATERAL_AMOUNT);
+        assertEq(market.debtWithInterest(borrower), borrowAmount - repayAmount);
+    }
+
     function testWrongAssetAndUnapprovedAssetCannotEnterMarket() public {
         MockStockToken secondStock = new MockStockToken();
         secondStock.mint(borrower, 1 ether);
