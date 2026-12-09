@@ -15,6 +15,7 @@ test("a borrower can discover many cataloged markets", async ({ page }) => {
   await page.getByRole("button", { name: "Wallet B" }).click();
   await expect(page.getByText(/USDC balance [1-9]/)).toBeVisible();
   await expect(page.locator(".brand-title-row [title]").first()).toHaveAttribute("title", /\./);
+  await expect(page.getByText(/Estimated idle collateral:/)).toBeVisible();
   await page.getByRole("button", { name: /Choose a market|—/ }).first().click();
 
   const marketOptions = page.getByRole("option");
@@ -43,7 +44,8 @@ test("a borrower action activates an eligible market without a separate activati
   await expect(page.getByTestId("transaction-status")).toContainText("confirmed");
   await expect(page.getByLabel("Collateral amount")).toHaveValue("0");
   await expect(page.getByText(/Wallet collateral:/)).toBeVisible();
-  await expect(page.getByText(/Expected borrowing capacity:/)).toBeVisible();
+  await expect(page.getByText("Estimated idle collateral: 100.00%")).toBeVisible();
+  await expect(page.getByText(/Expected initial borrowing capacity:/)).toBeVisible();
   await expect(page.getByText(/Borrowed now:/)).toBeVisible();
   await expect(page.getByText(/Will be borrowed when liquidity arrives:/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Unwind position" })).toBeVisible();
@@ -178,5 +180,6 @@ test("positions remain isolated when the borrower changes markets", async ({ pag
 
   await openMarket(page, "TSLA");
   await expect(page.getByText("Deposited collateral: 0.00")).toBeVisible();
+  await expect(page.getByText("Estimated idle collateral: 0.00%")).toBeVisible();
   await expect(page.getByText("Funded debt: 0.00 USDC")).toBeVisible();
 });

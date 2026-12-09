@@ -27,7 +27,7 @@ Asset Discovery remains an off-chain input only. Risk Governance is the authorit
 3. As a Borrower, I want to deposit a market's Eligible Asset, so that I can use that asset as collateral for a Canonical Stablecoin loan.
 4. As a Borrower, I want deposits to remain isolated to one market, so that another asset's oracle or liquidity failure cannot directly affect my collateral.
 5. As a Borrower, I want to see the amount and current value of collateral held in each market, so that I understand the basis of my borrowing capacity.
-6. As a Borrower, I want to borrow native USDC up to the market's configured maximum loan-to-value, so that I can access liquidity without exceeding the approved risk boundary.
+6. As a Borrower, I want to borrow native USDC up to the market's configured maximum initial borrowing LTV, so that I can access liquidity while retaining a buffer below the liquidation threshold.
 7. As a Borrower, I want the borrowing rate and its inputs to be visible, so that I understand how utilization affects the cost of my loan.
 8. As a Borrower, I want interest to accrue according to the market's rate snapshots, so that my debt reflects the market's actual utilization history.
 9. As a Borrower, I want to repay all or part of my debt, so that I can reduce interest and restore borrowing capacity.
@@ -52,7 +52,7 @@ Asset Discovery remains an off-chain input only. Risk Governance is the authorit
 28. As a Liquidator, I want liquidation activity and outcomes to be observable, so that I can verify the debt reduction, collateral transfer, and any residual Bad Debt.
 29. As Risk Governance, I want to approve an Eligible Asset only after Asset Discovery, token verification, oracle review, and parameter review, so that discovery alone never authorizes borrowing.
 30. As Risk Governance, I want each approved asset to receive exactly one Isolated Market, so that collateral, debt, liquidity, and losses cannot cross market boundaries.
-31. As Risk Governance, I want to configure bounded loan-to-value, liquidation, interest, auction, oracle, and impairment parameters, so that every market has explicit risk limits.
+31. As Risk Governance, I want to configure the maximum initial borrowing LTV, liquidation threshold LTV, interest, auction, oracle, and impairment parameters, so that every market has explicit risk limits.
 32. As Risk Governance, I want parameter changes to be timelocked, so that Borrowers and Liquidity Providers have time to react to material changes.
 33. As Risk Governance, I want governed emergency actions to pause unsafe market operations, so that known oracle or transfer failures do not increase exposure.
 34. As Risk Governance, I want impairment to be recorded per market with a reason and recoverable state, so that emergency controls do not become an opaque global shutdown.

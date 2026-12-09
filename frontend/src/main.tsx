@@ -114,6 +114,7 @@ function App() {
   const [walletCollateralBalance, setWalletCollateralBalance] = useState(0n);
   const [position, setPosition] = useState<readonly bigint[]>();
   const [maxWithdrawableCollateral, setMaxWithdrawableCollateral] = useState<bigint>();
+  const [estimatedIdleCollateralPct, setEstimatedIdleCollateralPct] = useState<bigint>();
   const [pendingBorrowPosition, setPendingBorrowPosition] = useState(0n);
   const [borrowPreview, setBorrowPreview] = useState<BorrowPreview>();
   const [liquidity, setLiquidity] = useState<bigint>();
@@ -183,13 +184,14 @@ function App() {
     if (selectedMarket.market === ZERO_ADDRESS) {
       setPosition(undefined);
       setMaxWithdrawableCollateral(undefined);
+      setEstimatedIdleCollateralPct(undefined);
       setPendingBorrowPosition(0n);
       setLiquidity(undefined);
       setLiquidityClaim(undefined);
       setAvailableLiquidityWithdrawal(undefined);
       return;
     }
-    const [currentPosition, currentPendingBorrow, currentLiquidity, currentClaim, currentAvailableWithdrawal, rawMarketPrice, rawLiquidationThresholdBps, rawOracleDecimals] = await Promise.all([
+    const [currentPosition, currentPendingBorrow, currentLiquidity, currentClaim, currentAvailableWithdrawal, rawMarketPrice, rawLiquidationThresholdBps, rawMaxLtvBps, rawOracleDecimals] = await Promise.all([
       address ? publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "getMarketPosition", args: [address] }) : undefined,
       address ? publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "pendingBorrow", args: [address] }) : 0n,
       publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "cashLiquidity" }),
@@ -197,18 +199,22 @@ function App() {
       address ? publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "availableWithdrawal", args: [address] }) : undefined,
       publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "price" }),
       publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "liquidationThresholdBps" }),
+      publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "maxLtvBps" }),
       publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "oracleDecimals" }),
     ]);
     if (version !== reloadVersion.current) return;
-    setPosition(currentPosition as readonly bigint[] | undefined);
-    setPendingBorrowPosition(currentPendingBorrow as bigint);
+    const typedPosition = currentPosition as readonly bigint[] | undefined;
+    const pending = currentPendingBorrow as bigint;
+    setPosition(typedPosition);
+    setPendingBorrowPosition(pending);
     setLiquidity(currentLiquidity as bigint);
     setLiquidityClaim(currentClaim as bigint | undefined);
     setAvailableLiquidityWithdrawal(currentAvailableWithdrawal as bigint | undefined);
     const currentPrice = rawMarketPrice as bigint;
     const currentLiquidationThresholdBps = rawLiquidationThresholdBps as bigint;
-    const collateral = (currentPosition as readonly bigint[] | undefined)?.[0] ?? 0n;
-    const debt = (currentPosition as readonly bigint[] | undefined)?.[4] ?? 0n;
+    const currentMaxLtvBps = rawMaxLtvBps as bigint;
+    const collateral = typedPosition?.[0] ?? 0n;
+    const debt = typedPosition?.[4] ?? 0n;
     const requiredCollateral = minimumCollateralForDebt(
       debt,
       currentPrice,
@@ -217,6 +223,21 @@ function App() {
       Number(rawOracleDecimals),
     );
     setMaxWithdrawableCollateral(requiredCollateral >= collateral ? 0n : collateral - requiredCollateral);
+    if (!typedPosition) {
+      setEstimatedIdleCollateralPct(undefined);
+    } else if (collateral === 0n) {
+      setEstimatedIdleCollateralPct(0n);
+    } else {
+      const idleCollateral = collateralForPendingBorrow(
+        pending,
+        currentPrice,
+        currentMaxLtvBps,
+        Number(assetDigits),
+        Number(rawOracleDecimals),
+      );
+      const clampedIdle = idleCollateral > collateral ? collateral : idleCollateral;
+      setEstimatedIdleCollateralPct((clampedIdle * 10_000n + collateral / 2n) / collateral);
+    }
   };
 
   useEffect(() => {
@@ -715,7 +736,7 @@ function App() {
               : !hasAttachedMarket
                 ? "No USDC is available to borrow yet. Deposit collateral now and your loan will be funded automatically when a lender supplies USDC."
                 : borrowPreview
-                  ? <>Expected borrowing capacity: <DisplayAmount value={borrowPreview.capacity} decimals={stablecoinDecimals} /> USDC. Borrowed now: <DisplayAmount value={borrowPreview.fundedNow} decimals={stablecoinDecimals} /> USDC. Will be borrowed when liquidity arrives: <DisplayAmount value={borrowPreview.pendingAfter} decimals={stablecoinDecimals} /> USDC.</>
+                  ? <>Expected initial borrowing capacity: <DisplayAmount value={borrowPreview.capacity} decimals={stablecoinDecimals} /> USDC. This is below the liquidation threshold to preserve a safety buffer. Borrowed now: <DisplayAmount value={borrowPreview.fundedNow} decimals={stablecoinDecimals} /> USDC. Will be borrowed when liquidity arrives: <DisplayAmount value={borrowPreview.pendingAfter} decimals={stablecoinDecimals} /> USDC.</>
                   : "Loading borrowing preview…"}
           </div>
           <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !depositAmountValid || depositLimit === undefined} onClick={depositAndBorrow}>Deposit collateral and borrow</button>
@@ -759,6 +780,7 @@ function App() {
           <div className="section-heading"><div><span className="eyebrow">POSITION</span><h2>Current account</h2></div></div>
           <p>Wallet collateral: <DisplayAmount value={walletCollateralBalance} decimals={assetDecimals} /></p>
           <p>Deposited collateral: {position ? <DisplayAmount value={position[0]} decimals={assetDecimals} /> : "—"}</p>
+          <p>Estimated idle collateral: {estimatedIdleCollateralPct === undefined ? "—" : `${formatDisplayAmount(estimatedIdleCollateralPct, 2)}%`}</p>
           <p>Funded debt: {position ? <DisplayAmount value={position[4]} decimals={stablecoinDecimals} /> : "—"} USDC</p>
           <p>Pending borrow request: {position ? <DisplayAmount value={pendingBorrowPosition} decimals={stablecoinDecimals} /> : "—"} USDC</p>
           {pendingBorrowPosition > 0n && <p className="sub">Awaiting liquidity; this amount is not debt or accruing interest.</p>}

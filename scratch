@@ -12,4 +12,5 @@ in test mode, make the wallet buttons highlight if a wallet is connected. clicki
 
 ****
 
-repaying loan shouldnt leave liquidity in the market.
+repaying loan shouldnt leave liquidity in the market. it shouldnt leave 
+unused collateral

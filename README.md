@@ -45,12 +45,17 @@ upgrades. Risk Governance from the market's registry authorizes
 
 | Parameter | Default |
 |---|---:|
-| Maximum LTV | 50% |
-| Liquidation threshold | 65% |
+| Maximum initial borrowing LTV | 50% |
+| Liquidation threshold LTV | 65% |
 | Interest | 5% simple APR |
 | Price freshness limit | 72 hours |
 | Auction duration | 1 day |
 | Maximum auction discount | 10% |
+
+The maximum initial borrowing LTV limits the loan when collateral is first
+borrowed. It is intentionally below the liquidation threshold LTV, which
+provides a safety buffer. A borrower may withdraw collateral only while the
+remaining position stays below the liquidation threshold.
 
 Values are normalized for the collateral token, oracle, and USDC decimals.
 Coinbase B20 assets and Chainlink NAV feeds use their onchain decimals; native
