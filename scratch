@@ -20,3 +20,5 @@ in test mode, make the wallet buttons highlight if a wallet is connected. clicki
 on doing anything that submits a transaction, the confirmation/failure message should be appear as a modal dialog that dissappears quite quickly or can be closed. will remain open if hovered over. 
 
 show the price of the stocks and the age of the price. if the age of the price is greater than the stale threshold, show in red
+
+drive repayment schedule flow

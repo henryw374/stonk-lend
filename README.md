@@ -3,7 +3,7 @@
 StonkLend is a Base prototype (built for StocksMaxxing contest) for isolated, stock-backed lending.
 Each market accepts one cataloged Base B20 collateral token, lends one canonical
 stablecoin, and keeps collateral, debt, liquidity, risk parameters, impairment,
-auctions, and bad debt separate from every other market.
+liquidation, and bad debt separate from every other market.
 
 This code has not been independently audited and must not be used with real funds.
 
@@ -49,8 +49,6 @@ upgrades. Risk Governance from the market's registry authorizes
 | Liquidation threshold LTV | 65% |
 | Interest | 5% simple APR |
 | Price freshness limit | 72 hours |
-| Auction duration | 1 day |
-| Maximum auction discount | 10% |
 
 Each borrower has a per-market safety margin, defaulting to 15%. Effective
 initial borrowing LTV is the market liquidation threshold minus that margin.
@@ -112,25 +110,8 @@ forge test --match-path test/StonkLendFactory.t.sol
 forge test --match-test testMarketCanBeUpgradedByRiskGovernanceWithoutLosingState
 ```
 
-## Change and validation workflow
-
-Business requirements that change protocol behavior or user experience must be
-recorded in the relevant ADR under `docs/adr/` and reflected in the glossary
-when they introduce or redefine domain terminology. The implementation and
-tests should be updated alongside the ADR so the decision, behavior, and
-validation remain consistent.
-
-For each code change, run the smallest checks that cover the affected layer:
-
-- Solidity: `forge build --skip script` and the relevant `forge test` selector;
-  run the full `forge test` suite when contract behavior or shared accounting
-  changes.
-- Frontend: `cd frontend && npm run build` and the relevant Playwright test;
-  run `cd frontend && npm run test:e2e` for user-flow or cross-wallet changes.
-- ABI changes: after the Solidity build, run `python3 /tmp/gen_abi.py`, then
-  repeat the frontend build.
-- Always run `git diff --check`. Remove `frontend/test-results` after
-  Playwright runs.
+Contribution and validation rules are documented in
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Run locally
 
@@ -215,8 +196,9 @@ For the mAAPL market:
    collateral transfers.
 
 The market exposes views for collateral value, debt with interest, maximum
-borrowable amount, health factor, liquidation price, market position, auction
-state, impairment, and recovery state.
+borrowable amount, health factor, liquidation price, market position,
+impairment, and recovery state. An unsafe position can be liquidated by a
+liquidator who repays its full accrued debt and receives all collateral.
 
 ## Stress scenario (mock deployment)
 
@@ -242,8 +224,8 @@ forge script script/Unstress.s.sol \
 ```
 
 `Stress.s.sol` changes the mAAPL price from $250 to $175 and pauses transfers.
-Repayment remains available, while deposit, borrow, withdrawal, and auction
-settlement are blocked as appropriate. `Unstress.s.sol` restores the price and
+Repayment remains available, while deposit, borrow, withdrawal, and
+liquidation are blocked as appropriate. `Unstress.s.sol` restores the price and
 unpauses the token.
 
 ## Failure and recovery behavior
@@ -252,12 +234,12 @@ unpauses the token.
   or paused collateral transfers impair only the affected market.
 - **Repayment:** remains available while collateral transfers are paused or the
   market is impaired.
-- **Dutch auctions:** unsafe positions can be auctioned at a bounded,
-  descending price. Auctions cannot settle after expiry or while settlement is
-  blocked by impairment.
-- **Bad debt:** auction shortfalls and expired-auction debt are recorded only
-  for the affected market. The market enters Recovery, where bounded USDC
-  contributions restore market-local claims.
+- **Direct liquidation:** an unsafe position can be liquidated only when the
+  liquidator repays the full accrued debt. Repayment and collateral delivery
+  settle atomically.
+- **Bad debt:** recovery accounting remains market-local for legacy liquidation
+  shortfalls. The market enters Recovery, where bounded USDC contributions
+  restore market-local claims.
 - **Market isolation:** one market's risk, bad debt, recovery, or liquidity
   never changes another market's position.
 
@@ -305,7 +287,7 @@ WALLET_C_PK=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a
 WALLET_D_PK=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6
 WALLET_E_PK=0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a
 
-A health factor below 1e18 is unsafe. Then start a liquidation auction:
+A health factor below 1e18 is unsafe. Then liquidate the full position:
 
 LIQUIDATOR_PRIVATE_KEY=$WALLET_C_PK
 echo $LIQUIDATOR_PRIVATE_KEY
@@ -317,16 +299,19 @@ cast call "$MARKET" \
 
   collateral is the first returned
 
-COLLATERAL_AMOUNT=2500000000
+cast call "$MARKET" \
+  "debtWithInterest(address)(uint256)" "$BORROWER" \
+  --rpc-url "$RPC_URL"
 
+# Approve the returned debt amount to the market, then:
 cast send "$MARKET" \
-"startAuction(address,uint256)(uint256)" \
-"$BORROWER" "$COLLATERAL_AMOUNT" \
---rpc-url http://127.0.0.1:8545 \
---private-key "$LIQUIDATOR_PRIVATE_KEY"
+  "liquidate(address)" "$BORROWER" \
+  --rpc-url "$RPC_URL" \
+  --private-key "$LIQUIDATOR_PRIVATE_KEY"
 
 
-Do not advance time past the stale threshold or pause collateral transfers for this scenario; either condition impairs the market and blocks auction creation/settlement.
+Do not advance time past the stale threshold or pause collateral transfers for
+this scenario; either condition impairs the market and blocks liquidation.
 
 
 ## impaired market simulation

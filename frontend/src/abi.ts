@@ -112,25 +112,6 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
-    "name": "activeAuctionId",
-    "inputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "annualInterestBps",
     "inputs": [],
     "outputs": [
@@ -164,97 +145,6 @@ export const stonkLendAbi = [
         "name": "",
         "type": "address",
         "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "auctionDuration",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "auctionPrice",
-    "inputs": [
-      {
-        "name": "auctionId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "auctions",
-    "inputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "borrower",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "initialCollateral",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "collateralRemaining",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "debtRemaining",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "startPrice",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "startTime",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "endTime",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "maxDiscountBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "active",
-        "type": "bool",
-        "internalType": "bool"
       }
     ],
     "stateMutability": "view"
@@ -339,24 +229,6 @@ export const stonkLendAbi = [
     "inputs": [
       {
         "name": "amount",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "buyAuction",
-    "inputs": [
-      {
-        "name": "auctionId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "collateralAmount",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -597,19 +469,6 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
-    "name": "expireAuction",
-    "inputs": [
-      {
-        "name": "auctionId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "fundMarket",
     "inputs": [
       {
@@ -620,70 +479,6 @@ export const stonkLendAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "getAuction",
-    "inputs": [
-      {
-        "name": "auctionId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "borrower",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "initialCollateral",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "collateralRemaining",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "debtRemaining",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "startPrice",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "startTime",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "endTime",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "maxDiscountBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "currentPrice",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "active",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -926,6 +721,19 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "liquidate",
+    "inputs": [
+      {
+        "name": "borrower",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "liquidationPrice",
     "inputs": [
       {
@@ -1003,19 +811,6 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
-    "name": "maxAuctionDiscountBps",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "maxBorrowable",
     "inputs": [
       {
@@ -1036,19 +831,6 @@ export const stonkLendAbi = [
   {
     "type": "function",
     "name": "maxPriceAge",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "nextAuctionId",
     "inputs": [],
     "outputs": [
       {
@@ -1459,30 +1241,6 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
-    "name": "startAuction",
-    "inputs": [
-      {
-        "name": "borrower",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "collateralAmount",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "auctionId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "supply",
     "inputs": [
       {
@@ -1693,142 +1451,6 @@ export const stonkLendAbi = [
   },
   {
     "type": "event",
-    "name": "AuctionExpired",
-    "inputs": [
-      {
-        "name": "auctionId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "borrower",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "AuctionSettled",
-    "inputs": [
-      {
-        "name": "auctionId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "borrower",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "liquidator",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "collateralAmount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "payment",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "AuctionStarted",
-    "inputs": [
-      {
-        "name": "auctionId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "borrower",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "collateralAmount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "debtAmount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "startPrice",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "endTime",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "maxDiscountBps",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "BadDebtRecorded",
-    "inputs": [
-      {
-        "name": "auctionId",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "borrower",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "amount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "collateralRemaining",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
     "name": "BadDebtRecovered",
     "inputs": [
       {
@@ -1937,6 +1559,37 @@ export const stonkLendAbi = [
         "type": "uint64",
         "indexed": false,
         "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "Liquidated",
+    "inputs": [
+      {
+        "name": "borrower",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "liquidator",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "collateralAmount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "repayment",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -2263,36 +1916,6 @@ export const stonkLendAbi = [
   },
   {
     "type": "error",
-    "name": "AuctionAlreadyActive",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "AuctionBoundsExceeded",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "AuctionHasExpired",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "AuctionNotActive",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "AuctionNotFound",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "AuctionSettlementBlocked",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "BadDebtRecoveryExceeded",
     "inputs": []
   },
@@ -2334,11 +1957,6 @@ export const stonkLendAbi = [
   },
   {
     "type": "error",
-    "name": "InvalidAuctionAmount",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "InvalidInitialization",
     "inputs": []
   },
@@ -2350,6 +1968,11 @@ export const stonkLendAbi = [
   {
     "type": "error",
     "name": "InvalidPrice",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "LiquidationNotAllowed",
     "inputs": []
   },
   {

@@ -11,4 +11,4 @@ Read `GLOSSARY.md` and any ADRs relevant to the area being changed. Use glossary
 
 ## Domain vocabulary
 
-Prefer the glossary terms `Borrower`, `Liquidity Provider`, `Liquidator`, `Tokenized Equity`, `Eligible Asset`, `Canonical Stablecoin`, `Isolated Market`, `Dutch Auction`, `Impaired Market`, `Bad Debt`, `Risk Governance`, and `Asset Discovery`. Avoid glossary-listed alternatives such as “trader”, “investor”, “stock token”, “shared pool”, “direct seizure”, and “owner”.
+Prefer the glossary terms `Borrower`, `Liquidity Provider`, `Liquidator`, `Tokenized Equity`, `Eligible Asset`, `Canonical Stablecoin`, `Isolated Market`, `Direct Liquidation`, `Impaired Market`, `Bad Debt`, `Risk Governance`, and `Asset Discovery`. Avoid glossary-listed alternatives such as “trader”, “investor”, “stock token”, “shared pool”, “direct seizure”, and “owner”.

@@ -17,7 +17,7 @@ The protocol accounting term for a Lender whose pooled claim is represented by m
 _Avoid_: Lender when describing accounting state
 
 **Liquidator**:
-A participant who repays an unsafe borrower position through the market's liquidation process and acquires eligible collateral through the bounded sale.
+A participant who repays an unsafe borrower position in full through the market's liquidation process and acquires its eligible collateral.
 _Avoid_: Seizer
 
 **Tokenized Equity**:
@@ -67,9 +67,9 @@ _Avoid_: Maximum LTV, max LTV
 A lending market for one eligible tokenized equity and the canonical stablecoin whose collateral, liquidity, debt, and losses are not shared with other markets.
 _Avoid_: Shared pool, basket
 
-**Dutch Auction**:
-A bounded liquidation sale whose offered price changes over a defined interval until eligible buyers acquire the collateral or the sale expires.
-_Avoid_: Direct seizure, instant liquidation
+**Direct Liquidation**:
+The atomic process in which a Liquidator repays a Borrower's full accrued debt and receives all eligible collateral from an unsafe position.
+_Avoid_: Partial seizure, partial liquidation
 
 **Impaired Market**:
 An isolated market whose oracle, collateral transferability, or other required safety condition is unavailable or unreliable, causing risk-increasing actions to be restricted.

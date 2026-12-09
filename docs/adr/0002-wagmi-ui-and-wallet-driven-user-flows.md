@@ -86,4 +86,8 @@ Playwright tests run in test-drive mode with deterministic mock wallets and use 
 - validation and remaining-amount hints for every supported amount input;
 - position loading, confirmation, and failure messaging.
 
-The UI remains intentionally narrower than the full Foundry protocol suite: auction, impairment, bad-debt, governance, and other operations without user-facing controls remain contract-test concerns until corresponding UI actions are added.
+The UI remains intentionally narrower than the full Foundry protocol suite:
+impairment, bad-debt, governance, and other operations without user-facing
+controls remain contract-test concerns until corresponding UI actions are
+added. Direct liquidation is exposed in the lender view as specified by ADR
+0004.

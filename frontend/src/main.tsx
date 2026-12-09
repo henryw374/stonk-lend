@@ -11,7 +11,7 @@ import {
   useWriteContract,
   WagmiProvider,
 } from "wagmi";
-import { formatUnits, parseUnits, type Address } from "viem";
+import { formatUnits, getAddress, parseUnits, type Address } from "viem";
 import { appChain, config, isTestWalletMode, walletAddresses, walletNames } from "./walletConfig";
 import { assetDiscoveryRegistryAbi } from "./assetDiscoveryRegistryAbi";
 import { mockPriceFeedAbi, mockUsdcAbi, stonkLendAbi } from "./abi";
@@ -147,6 +147,7 @@ function App() {
   const [withdrawCollateralAmount, setWithdrawCollateralAmount] = useState("");
   const [withdrawMaxSafeSelected, setWithdrawMaxSafeSelected] = useState(false);
   const [withdrawLiquidityAmount, setWithdrawLiquidityAmount] = useState("");
+  const [liquidationBorrower, setLiquidationBorrower] = useState("");
   const [notice, setNotice] = useState("Select a wallet and market.");
   const [transactionNotice, setTransactionNotice] = useState<TransactionNotice>();
   const [transactionNoticePaused, setTransactionNoticePaused] = useState(false);
@@ -167,6 +168,7 @@ function App() {
     setWithdrawCollateralAmount("0");
     setWithdrawMaxSafeSelected(false);
     setWithdrawLiquidityAmount("0");
+    setLiquidationBorrower("");
   };
   const showTransactionNotice = (kind: TransactionNotice["kind"], message: string) => {
     setTransactionNoticePaused(false);
@@ -709,6 +711,30 @@ function App() {
     }));
   };
 
+  const liquidatePosition = () => {
+    if (!selectedMarket || !selectedStablecoin || !hasAttachedMarket) return;
+    let borrower: Address;
+    try {
+      borrower = getAddress(liquidationBorrower.trim());
+    } catch {
+      setNotice("Liquidate position failed: enter a valid borrower address.");
+      return;
+    }
+    void approveAndWrite(
+      "Liquidate position",
+      selectedStablecoin,
+      selectedMarket.market,
+      MAX_UINT256,
+      async () => writeContractAsync({
+        address: selectedMarket.market,
+        abi: stonkLendAbi,
+        functionName: "liquidate",
+        args: [borrower],
+        gas: 1_000_000n,
+      }),
+    );
+  };
+
   const wrongNetwork = isConnected && chainId !== appChain.id;
   const hasAttachedMarket = Boolean(selectedMarket && selectedMarket.market !== ZERO_ADDRESS);
   const isFirstBorrow = !hasAttachedMarket
@@ -1075,6 +1101,14 @@ function App() {
           <p>Loaned out: {liquidityClaim === undefined ? "—" : <DisplayAmount value={lenderLoanedOut} decimals={stablecoinDecimals} />} USDC</p>
           <p>Available to withdraw: {availableLiquidityWithdrawal === undefined ? "—" : <DisplayAmount value={lenderAvailable} decimals={stablecoinDecimals} />} USDC</p>
           <p>Unfunded collateral: {selectedSummary === undefined ? "—" : <DisplayAmount value={selectedSummary.unfundedCollateral} decimals={assetDecimals} />} {selectedMarket?.symbol ?? ""}</p>
+        </section>}
+        {viewMode === "lender" && <section className="panel">
+          <div className="section-heading"><div><span className="eyebrow">LIQUIDATOR</span><h2>Liquidate unsafe position</h2></div></div>
+          <p className="sub">Repay the borrower’s full debt in USDC and receive all of their collateral. The position must be below the liquidation threshold.</p>
+          <label>Borrower address
+            <input aria-label="Borrower address" type="text" placeholder="0x…" value={liquidationBorrower} onChange={(event) => setLiquidationBorrower(event.target.value)} />
+          </label>
+          <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || !selectedStablecoin || !liquidationBorrower.trim()} onClick={liquidatePosition}>Liquidate position</button>
         </section>}
         {viewMode === "borrower" && <section className="panel">
           <div className="section-heading"><div><span className="eyebrow">POSITION</span><h2>Current account</h2></div></div>

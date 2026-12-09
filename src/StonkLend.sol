@@ -53,8 +53,9 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     uint256 private __legacyRiskLimitSlot;
     uint256 public liquidationThresholdBps;
     uint256 public annualInterestBps;
-    uint256 public auctionDuration;
-    uint256 public maxAuctionDiscountBps;
+    // Retain reserved legacy slots so existing UUPS proxies keep their layout.
+    uint256 private __legacyRiskParameter4Slot;
+    uint256 private __legacyRiskParameter5Slot;
     address public riskGovernance;
     uint256 public governanceDelay;
     address public assetDiscoveryRegistry;
@@ -70,8 +71,8 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         LiquidationThresholdBps,
         AnnualInterestBps,
         MaxPriceAge,
-        AuctionDuration,
-        MaxAuctionDiscountBps,
+        ReservedRiskParameter4,
+        ReservedRiskParameter5,
         Oracle
     }
 
@@ -113,21 +114,10 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     uint256 private pendingBorrowHead;
     uint256 public totalPendingBorrow;
 
-    struct Auction {
-        address borrower;
-        uint256 initialCollateral;
-        uint256 collateralRemaining;
-        uint256 debtRemaining;
-        uint256 startPrice;
-        uint256 startTime;
-        uint256 endTime;
-        uint256 maxDiscountBps;
-        bool active;
-    }
-
-    mapping(uint256 => Auction) public auctions;
-    mapping(address => uint256) public activeAuctionId;
-    uint256 public nextAuctionId = 1;
+    // Retain reserved legacy mapping slots so existing UUPS proxies keep their layout.
+    mapping(uint256 => bytes32) private __legacyLiquidationSlot;
+    mapping(address => uint256) private __legacyActiveLiquidationSlot;
+    uint256 private __legacyNextLiquidationSlot;
     mapping(address => uint256) public balanceOf;
     uint256 public totalShares;
     uint256 public totalPrincipal;
@@ -167,25 +157,8 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     event BorrowRequestUpdated(address indexed borrower, uint256 amount);
     event Repaid(address indexed borrower, uint256 amount);
     event Withdrawn(address indexed borrower, uint256 amount);
-    event AuctionStarted(
-        uint256 indexed auctionId,
-        address indexed borrower,
-        uint256 collateralAmount,
-        uint256 debtAmount,
-        uint256 startPrice,
-        uint256 endTime,
-        uint256 maxDiscountBps
-    );
-    event AuctionSettled(
-        uint256 indexed auctionId,
-        address indexed borrower,
-        address indexed liquidator,
-        uint256 collateralAmount,
-        uint256 payment
-    );
-    event AuctionExpired(uint256 indexed auctionId, address indexed borrower);
-    event BadDebtRecorded(
-        uint256 indexed auctionId, address indexed borrower, uint256 amount, uint256 collateralRemaining
+    event Liquidated(
+        address indexed borrower, address indexed liquidator, uint256 collateralAmount, uint256 repayment
     );
     event BadDebtRecovered(address indexed payer, uint256 amount, uint256 remaining);
     event SafetyMarginUpdated(address indexed borrower, uint256 safetyMarginBps);
@@ -205,13 +178,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     error TimelockNotExpired();
     error NoPendingRiskChange();
     error PositionHealthy();
-    error AuctionAlreadyActive();
-    error AuctionNotFound();
-    error AuctionNotActive();
-    error AuctionHasExpired();
-    error InvalidAuctionAmount();
-    error AuctionBoundsExceeded();
-    error AuctionSettlementBlocked();
+    error LiquidationNotAllowed();
     error BadDebtRecoveryExceeded();
     error NoBadDebtToRecover();
     error UnauthorizedCaller();
@@ -243,8 +210,6 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         maxPriceAge = DEFAULT_MAX_PRICE_AGE;
         liquidationThresholdBps = 6_500;
         annualInterestBps = 500;
-        auctionDuration = 1 days;
-        maxAuctionDiscountBps = 1_000;
         riskGovernance = IAssetDiscoveryRegistry(registry).riskGovernance();
         governanceDelay = DEFAULT_GOVERNANCE_DELAY;
         assetDiscoveryRegistry = registry;
@@ -427,10 +392,11 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
             annualInterestBps = change.value;
         } else if (parameter == RiskParameter.MaxPriceAge) {
             maxPriceAge = change.value;
-        } else if (parameter == RiskParameter.AuctionDuration) {
-            auctionDuration = change.value;
-        } else if (parameter == RiskParameter.MaxAuctionDiscountBps) {
-            maxAuctionDiscountBps = change.value;
+        } else if (
+            parameter == RiskParameter.ReservedRiskParameter4
+                || parameter == RiskParameter.ReservedRiskParameter5
+        ) {
+            revert InvalidMarketParameters();
         } else {
             oracle = AggregatorV3Interface(change.targetOracle);
             oracleDecimals = oracle.decimals();
@@ -448,10 +414,11 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
             if (value > 5_000) revert InvalidMarketParameters();
         } else if (parameter == RiskParameter.MaxPriceAge) {
             if (value < 60 || value > 7 days) revert InvalidMarketParameters();
-        } else if (parameter == RiskParameter.AuctionDuration) {
-            if (value < 1 hours || value > 7 days) revert InvalidMarketParameters();
-        } else if (parameter == RiskParameter.MaxAuctionDiscountBps) {
-            if (value > 2_000) revert InvalidMarketParameters();
+        } else if (
+            parameter == RiskParameter.ReservedRiskParameter4
+                || parameter == RiskParameter.ReservedRiskParameter5
+        ) {
+            revert InvalidMarketParameters();
         } else {
             if (targetOracle == address(0) || targetOracle.code.length == 0) revert InvalidMarketParameters();
             try AggregatorV3Interface(targetOracle).decimals() returns (uint8 decimals) {
@@ -617,157 +584,32 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         waiting = amount - matched;
     }
 
-    // ---- Bounded Dutch Auction liquidation ----
-
-    function startAuction(address borrower, uint256 collateralAmount)
-        external
-        nonReentrant
-        returns (uint256 auctionId)
-    {
+    /// @notice Repay an unsafe position in full and receive all of its collateral.
+    /// The repayment is transferred into this market before collateral is released,
+    /// increasing the cash available to the market's liquidity providers.
+    function liquidate(address borrower) external nonReentrant {
         _syncImpairment();
         _requireActive();
         _requireTransfersLive();
-        if (borrower == address(0) || collateralAmount == 0) revert InvalidAuctionAmount();
-        Position storage position = positions[borrower];
-        if (collateralAmount > position.collateral) revert InvalidAuctionAmount();
+        if (borrower == address(0)) revert LiquidationNotAllowed();
+
         _accrueMarket();
         _accrue(borrower);
-        if (debtWithInterest(borrower) == 0 || healthFactor(borrower) >= HEALTH_FACTOR_SCALE) {
-            revert PositionHealthy();
+        Position storage position = positions[borrower];
+        uint256 debt = debtWithInterest(borrower);
+        if (debt == 0 || healthFactor(borrower) >= HEALTH_FACTOR_SCALE || position.collateral == 0) {
+            revert LiquidationNotAllowed();
         }
-        uint256 existing = activeAuctionId[borrower];
-        if (existing != 0 && auctions[existing].active) revert AuctionAlreadyActive();
 
-        auctionId = nextAuctionId++;
-        uint256 startPrice = _price();
-        auctions[auctionId] = Auction({
-            borrower: borrower,
-            initialCollateral: collateralAmount,
-            collateralRemaining: collateralAmount,
-            debtRemaining: debtWithInterest(borrower),
-            startPrice: startPrice,
-            startTime: block.timestamp,
-            endTime: block.timestamp + auctionDuration,
-            maxDiscountBps: maxAuctionDiscountBps,
-            active: true
-        });
-        activeAuctionId[borrower] = auctionId;
-        emit AuctionStarted(
-            auctionId,
-            borrower,
-            collateralAmount,
-            debtWithInterest(borrower),
-            startPrice,
-            block.timestamp + auctionDuration,
-            maxAuctionDiscountBps
-        );
-    }
-
-    function auctionPrice(uint256 auctionId) public view returns (uint256) {
-        Auction storage auction = auctions[auctionId];
-        if (auction.borrower == address(0)) revert AuctionNotFound();
-        if (block.timestamp <= auction.startTime) return auction.startPrice;
-        uint256 elapsed = block.timestamp >= auction.endTime
-            ? auction.endTime - auction.startTime
-            : block.timestamp - auction.startTime;
-        uint256 duration = auction.endTime - auction.startTime;
-        uint256 discount = (auction.maxDiscountBps * elapsed) / duration;
-        return (auction.startPrice * (10_000 - discount)) / 10_000;
-    }
-
-    function getAuction(uint256 auctionId)
-        external
-        view
-        returns (
-            address borrower,
-            uint256 initialCollateral,
-            uint256 collateralRemaining,
-            uint256 debtRemaining,
-            uint256 startPrice,
-            uint256 startTime,
-            uint256 endTime,
-            uint256 maxDiscountBps,
-            uint256 currentPrice,
-            bool active
-        )
-    {
-        Auction storage auction = auctions[auctionId];
-        if (auction.borrower == address(0)) revert AuctionNotFound();
-        borrower = auction.borrower;
-        initialCollateral = auction.initialCollateral;
-        collateralRemaining = auction.collateralRemaining;
-        debtRemaining = auction.debtRemaining;
-        startPrice = auction.startPrice;
-        startTime = auction.startTime;
-        endTime = auction.endTime;
-        maxDiscountBps = auction.maxDiscountBps;
-        currentPrice = auctionPrice(auctionId);
-        active = auction.active;
-    }
-
-    function buyAuction(uint256 auctionId, uint256 collateralAmount) external nonReentrant {
-        Auction storage auction = auctions[auctionId];
-        if (auction.borrower == address(0)) revert AuctionNotFound();
-        if (!auction.active) revert AuctionNotActive();
-        if (block.timestamp >= auction.endTime) revert AuctionHasExpired();
-        if (_detectedImpairment() != ImpairmentReason.None || marketState != MarketState.Active) {
-            revert AuctionSettlementBlocked();
-        }
-        if (collateralAmount == 0 || collateralAmount > auction.collateralRemaining) {
-            revert InvalidAuctionAmount();
-        }
-        _accrueMarket();
-        _accrue(auction.borrower);
-        Position storage position = positions[auction.borrower];
-        uint256 debt = debtWithInterest(auction.borrower);
-        if (debt == 0 || healthFactor(auction.borrower) >= HEALTH_FACTOR_SCALE) revert AuctionNotActive();
-        uint256 priceNow = auctionPrice(auctionId);
-        uint256 payment = _valueUsdcAtPrice(collateralAmount, priceNow);
-        if (payment == 0) revert InvalidAuctionAmount();
-        if (payment > debt) revert AuctionBoundsExceeded();
-        if (debt - payment <= 1) payment = debt;
-
-        position.collateral -= collateralAmount;
-        _applyLiquidationPayment(position, payment);
-        auction.collateralRemaining -= collateralAmount;
-        auction.debtRemaining = debt - payment;
-        canonicalStablecoin.safeTransferFrom(msg.sender, address(this), payment);
+        uint256 collateralAmount = position.collateral;
+        canonicalStablecoin.safeTransferFrom(msg.sender, address(this), debt);
+        _applyLiquidationPayment(position, debt);
+        position.collateral = 0;
         eligibleAsset.safeTransfer(msg.sender, collateralAmount);
+        _matchPendingBorrowers();
+        _checkpointRate();
 
-        if (auction.collateralRemaining == 0 && auction.debtRemaining > 0) {
-            _recordBadDebt(auctionId, auction.borrower, auction.debtRemaining, auction.collateralRemaining);
-            auction.debtRemaining = 0;
-        }
-        if (
-            auction.debtRemaining == 0 || auction.collateralRemaining == 0
-                || healthFactor(auction.borrower) >= HEALTH_FACTOR_SCALE
-        ) {
-            auction.active = false;
-            activeAuctionId[auction.borrower] = 0;
-        }
-        emit AuctionSettled(auctionId, auction.borrower, msg.sender, collateralAmount, payment);
-    }
-
-    function expireAuction(uint256 auctionId) external {
-        Auction storage auction = auctions[auctionId];
-        if (auction.borrower == address(0)) revert AuctionNotFound();
-        if (!auction.active) revert AuctionNotActive();
-        if (block.timestamp < auction.endTime) revert TimelockNotExpired();
-        _accrueMarket();
-        _accrue(auction.borrower);
-        uint256 residualDebt = debtWithInterest(auction.borrower);
-        // Once an auction expires and debt is written off, no collateral from
-        // that position may become withdrawable after recovery.
-        uint256 escrowedCollateral = positions[auction.borrower].collateral;
-        positions[auction.borrower].collateral -= escrowedCollateral;
-        auction.collateralRemaining = 0;
-        if (residualDebt > 0) {
-            _recordBadDebt(auctionId, auction.borrower, residualDebt, escrowedCollateral);
-        }
-        auction.debtRemaining = 0;
-        auction.active = false;
-        activeAuctionId[auction.borrower] = 0;
-        emit AuctionExpired(auctionId, auction.borrower);
+        emit Liquidated(borrower, msg.sender, collateralAmount, debt);
     }
 
     function _applyLiquidationPayment(Position storage position, uint256 payment) internal {
@@ -777,27 +619,6 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         uint256 toPrincipal = payment - toInterest;
         position.principal -= toPrincipal;
         totalPrincipal -= toPrincipal;
-    }
-
-    function _recordBadDebt(uint256 auctionId, address borrower, uint256 amount, uint256 collateralRemaining) internal {
-        Position storage position = positions[borrower];
-        uint256 interestWrittenOff = amount > position.interest ? position.interest : amount;
-        uint256 principalWrittenOff = amount - interestWrittenOff;
-        if (principalWrittenOff > position.principal) {
-            principalWrittenOff = position.principal;
-        }
-        position.interest -= interestWrittenOff;
-        position.principal -= principalWrittenOff;
-        position.lastAccrual = block.timestamp;
-        _reduceInterestAccounting(interestWrittenOff);
-        totalPrincipal -= principalWrittenOff;
-        badDebt += amount;
-        totalBadDebtRecorded += amount;
-        marketState = MarketState.Recovery;
-        impairmentReason = ImpairmentReason.None;
-        governanceImpairmentReason = bytes32(0);
-        emit MarketStateChanged(MarketState.Recovery);
-        emit BadDebtRecorded(auctionId, borrower, amount, collateralRemaining);
     }
 
     function _reduceInterestAccounting(uint256 amount) internal {

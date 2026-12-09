@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] Risk Governance can schedule bounded changes to market risk, oracle, rate, auction, and impairment parameters.
+- [ ] Risk Governance can schedule bounded changes to market risk, oracle, rate, and impairment parameters.
 - [ ] Scheduled changes cannot activate before the configured delay and are visible while pending.
 - [ ] Governance actions are authorized, market-scoped, and emitted as observable events.
 - [ ] Emergency actions can restrict unsafe operations without arbitrarily transferring user assets or market liquidity.

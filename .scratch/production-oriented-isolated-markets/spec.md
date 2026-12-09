@@ -16,7 +16,7 @@ Replace the single-pool mock-basket model with isolated lending markets. Each Is
 
 Liquidity Providers supply native USDC to a specific market and receive a pro-rata claim on that market's assets and earnings. Borrowers deposit the market's Eligible Asset, borrow within the market's configured risk limits, monitor accrued debt and health, repay, and withdraw collateral when safe. Interest is determined from market utilization and captured in explicit rate snapshots rather than a protocol-wide fixed rate.
 
-When a position is unsafe, a Liquidator acquires collateral through a bounded Dutch Auction rather than direct seizure. Oracle failures, transfer restrictions, and other unsafe conditions put the affected market into an Impaired Market state that restricts risk-increasing actions while preserving safe recovery paths. If liquidation cannot recover the debt, the protocol records Bad Debt explicitly.
+When a position is unsafe, a Liquidator repays the full accrued debt and receives the position's collateral atomically. Oracle failures, transfer restrictions, and other unsafe conditions put the affected market into an Impaired Market state that restricts risk-increasing actions while preserving safe recovery paths. If liquidation cannot recover the debt, the protocol records Bad Debt explicitly.
 
 Asset Discovery remains an off-chain input only. Risk Governance is the authority that approves an Eligible Asset, assigns its oracle and bounded market parameters, and controls governed or emergency actions through timelocked procedures.
 
@@ -43,22 +43,20 @@ Asset Discovery remains an off-chain input only. Risk Governance is the authorit
 19. As a Liquidity Provider, I want utilization and rate changes to be visible, so that I can evaluate the return and risk of a market before supplying liquidity.
 20. As a Liquidity Provider, I want losses and Bad Debt to be accounted for within the affected market, so that unrelated markets are not silently socialized.
 21. As a Liquidator, I want to discover unsafe Borrower positions, so that I can participate in permitted liquidation opportunities.
-22. As a Liquidator, I want to start or join a bounded Dutch Auction, so that liquidation price discovery is transparent and time-limited.
-23. As a Liquidator, I want auction terms to define the starting price, price movement, duration, and maximum discount, so that liquidation cannot become an unbounded transfer of value.
-24. As a Liquidator, I want to purchase only collateral offered by the affected market, so that liquidation remains isolated and auditable.
-25. As a Liquidator, I want the Canonical Stablecoin payment and collateral transfer to settle atomically, so that I do not pay without receiving the auctioned collateral.
-26. As a Liquidator, I want an auction to expire when it cannot complete within its bounds, so that stale liquidation opportunities do not remain open indefinitely.
-27. As a Liquidator, I want the protocol to handle partial liquidation, so that only the amount needed to restore safety is sold when possible.
-28. As a Liquidator, I want liquidation activity and outcomes to be observable, so that I can verify the debt reduction, collateral transfer, and any residual Bad Debt.
+22. As a Liquidator, I want to repay an unsafe Borrower position in full and receive its collateral, so that lenders are made whole in one simple action.
+23. As a Liquidator, I want partial repayment to be rejected, so that collateral cannot be seized without fully repaying lenders.
+24. As a Liquidator, I want the Canonical Stablecoin payment and collateral transfer to settle atomically, so that I do not pay without receiving the collateral.
+25. As a Liquidator, I want liquidation to be rejected for healthy or impaired positions, so that liquidation respects market safety conditions.
+26. As a Liquidator, I want liquidation activity and outcomes to be observable, so that I can verify the debt repayment and collateral transfer.
 29. As Risk Governance, I want to approve an Eligible Asset only after Asset Discovery, token verification, oracle review, and parameter review, so that discovery alone never authorizes borrowing.
 30. As Risk Governance, I want each approved asset to receive exactly one Isolated Market, so that collateral, debt, liquidity, and losses cannot cross market boundaries.
-31. As Risk Governance, I want to configure the liquidation threshold LTV, interest, auction, oracle, and impairment parameters, so that every market has explicit risk limits while borrowers control their own safety margins.
+31. As Risk Governance, I want to configure the liquidation threshold LTV, interest, oracle, and impairment parameters, so that every market has explicit risk limits while borrowers control their own safety margins.
 32. As Risk Governance, I want parameter changes to be timelocked, so that Borrowers and Liquidity Providers have time to react to material changes.
 33. As Risk Governance, I want governed emergency actions to pause unsafe market operations, so that known oracle or transfer failures do not increase exposure.
 34. As Risk Governance, I want impairment to be recorded per market with a reason and recoverable state, so that emergency controls do not become an opaque global shutdown.
 35. As Risk Governance, I want recovery actions to be constrained and auditable, so that emergency authority cannot arbitrarily remove user collateral or market liquidity.
 36. As a protocol observer, I want Asset Discovery records to remain separate from on-chain eligibility, so that an off-chain listing cannot be mistaken for a governance approval.
-37. As a protocol observer, I want market state, debt, liquidity, rate snapshots, auctions, impairment, and Bad Debt represented by events and views, so that integrations can reconstruct protocol state.
+37. As a protocol observer, I want market state, debt, liquidity, rate snapshots, liquidation, impairment, and Bad Debt represented by events and views, so that integrations can reconstruct protocol state.
 38. As a protocol observer, I want decimal and price-feed handling to be explicit for every market, so that displayed values match on-chain accounting.
 39. As a Base testnet user, I want the prototype to identify mock or test-only integrations clearly, so that I do not mistake demonstration assets or controls for production infrastructure.
 40. As a maintainer, I want the frontend to consume the market contracts' generated interfaces rather than duplicate lending logic, so that UI behavior remains aligned with on-chain rules.
@@ -66,36 +64,36 @@ Asset Discovery remains an off-chain input only. Risk Governance is the authorit
 ## Implementation Decisions
 
 - Replace the single `StonkLend` basket model with a protocol-level market registry and one market state per Eligible Asset.
-- Model each Isolated Market with its own collateral token, Canonical Stablecoin accounting, oracle configuration, risk parameters, liquidity accounting, debt accounting, interest-rate model, impairment state, and auction state.
+- Model each Isolated Market with its own collateral token, Canonical Stablecoin accounting, oracle configuration, risk parameters, liquidity accounting, debt accounting, interest-rate model, impairment state, and liquidation state.
 - Keep market isolation as an invariant: no collateral, debt, liquidity claim, interest accrual, liquidation proceeds, or Bad Debt may be shared across markets.
 - Introduce a distinct Eligible Asset approval lifecycle. Asset Discovery may provide candidate metadata, but only Risk Governance can approve an asset and create its market.
 - Replace owner-only controls with a governed, timelocked Risk Governance authority. Emergency actions must be bounded, market-scoped, and observable.
 - Use a utilization-based interest-rate model with explicit rate snapshots. Accrual must be deterministic, use the market's configured precision and time basis, and checkpoint on state-changing debt or liquidity operations.
 - Define market accounting for Liquidity Provider claims so supplied USDC, borrower debt, accrued earnings, withdrawals, and losses reconcile within each market.
 - Preserve native USDC as the only borrowed and supplied asset in this prototype. The protocol does not support arbitrary debt assets.
-- Replace direct collateral seizure with a bounded Dutch Auction. Auction parameters must cap duration and discount, define settlement conditions, support partial fills where safe, and prevent settlement after expiry or impairment rules disallow it.
-- Introduce explicit market states for active, impaired, auction-restricted, and recovery conditions. Risk-increasing actions must be gated by state; safe repayment and governance-approved recovery actions may remain available.
+- Use direct liquidation: a Liquidator must repay the full accrued debt before receiving all collateral, with atomic settlement and no partial seizure.
+- Introduce explicit market states for active, impaired, and recovery conditions. Risk-increasing actions must be gated by state; safe repayment and governance-approved recovery actions may remain available.
 - Define Bad Debt as a market-local accounting outcome when realized collateral recovery is insufficient. Bad Debt must not be hidden as a failed transfer or silently charged to another market.
 - Normalize token and oracle decimals at the market boundary and expose unambiguous units in views and events.
-- Emit events for asset approval, market creation, parameter scheduling and activation, liquidity changes, debt changes, impairment, auction lifecycle, settlement, and Bad Debt.
-- Keep the frontend as a thin client of public market views and transaction interfaces. It must present market-specific collateral, debt, liquidity, rates, health, impairment, and auction information without implementing a second risk engine.
+- Emit events for asset approval, market creation, parameter scheduling and activation, liquidity changes, debt changes, impairment, liquidation, settlement, and Bad Debt.
+- Keep the frontend as a thin client of public market views and transaction interfaces. It must present market-specific collateral, debt, liquidity, rates, health, impairment, and liquidation information without implementing a second risk engine.
 - Treat Coinbase-issued tokenized-equity API data as discovery metadata only. The prototype does not grant on-chain eligibility based on an API response.
 - Retain testnet-only mock integrations only as fixtures or demonstrations; they must not define the production-oriented market interfaces or governance assumptions.
 
 ## Testing Decisions
 
 - Test the highest stable seam: the public protocol and market interfaces through Foundry integration tests that exercise complete Borrower, Liquidity Provider, Liquidator, and Risk Governance flows.
-- Tests must assert externally observable balances, claims, debt, rates, market state, emitted events, auction outcomes, and revert behavior. They must not assert private helper structure or implementation-specific storage layout unless storage compatibility is itself an explicit requirement.
+- Tests must assert externally observable balances, claims, debt, rates, market state, emitted events, liquidation outcomes, and revert behavior. They must not assert private helper structure or implementation-specific storage layout unless storage compatibility is itself an explicit requirement.
 - Verify isolation with at least two markets: deposits, liquidity, debt, rate accrual, impairment, liquidation, and Bad Debt in one market must not change the corresponding state in the other.
 - Verify the eligibility lifecycle separately from Asset Discovery metadata, including rejection of unapproved assets and activation only through governed market creation.
 - Verify utilization-based rate snapshots across supply, borrow, repay, withdrawal, and time progression, including rounding and decimal boundaries.
 - Verify Borrower flows for deposit, borrowing at and above limits, partial and full repayment, safe withdrawal, unsafe withdrawal rejection, and impairment-aware recovery.
 - Verify Liquidity Provider flows for supply, claim accounting, withdrawal limits, earnings, and market-local loss realization.
-- Verify Dutch Auction flows for start, price progression, partial fill, full settlement, expiry, bounded discount, invalid buyer/payment, and atomic failure.
+- Verify direct liquidation for healthy-position rejection, full repayment, insufficient repayment, atomic failure, and impairment interaction.
 - Verify impaired-market behavior for stale or invalid oracle data, transfer restrictions, governance pauses, recovery, and actions that must remain available.
-- Verify Bad Debt recording when auctions or collateral recovery cannot cover outstanding debt, including that the deficit remains local to the affected market.
+- Verify Bad Debt recording for any future collateral recovery shortfall, including that the deficit remains local to the affected market.
 - Reuse the current Foundry test style as prior art: scenario-based integration tests, explicit decimal assertions, time warps for interest, price-gap liquidation scenarios, paused-transfer scenarios, and fuzz tests for risk boundaries.
-- Add frontend validation only at the user-visible integration boundary: market selection, formatted units, transaction submission, state refresh, error visibility, and auction/impairment status. Do not duplicate every contract invariant in TypeScript.
+- Add frontend validation only at the user-visible integration boundary: market selection, formatted units, transaction submission, state refresh, error visibility, and liquidation/impairment status. Do not duplicate every contract invariant in TypeScript.
 - Run the Solidity build and focused protocol tests first; run the frontend type/build check whenever the public contract interface or generated ABI changes.
 
 ## Out of Scope
@@ -104,7 +102,7 @@ Asset Discovery remains an off-chain input only. Risk Governance is the authorit
 - Support for debt assets other than native USDC on Base.
 - Cross-market borrowing, shared liquidity, shared collateral baskets, portfolio-margining, or cross-market loss socialization.
 - Automated Asset Discovery ingestion as an eligibility authority.
-- DEX routing, market making, or off-chain sale execution for auction buyers.
+- DEX routing, market making, or off-chain sale execution for liquidation buyers.
 - Unbounded keeper privileges, instant direct seizure, or governance actions that bypass timelocks except for explicitly bounded emergency controls.
 - Yield strategies for Liquidity Providers outside the isolated market's own borrower interest and loss accounting.
 - Insurance funds, protocol-owned backstops, recapitalization policy, or a full Bad Debt resolution marketplace.
@@ -114,6 +112,6 @@ Asset Discovery remains an off-chain input only. Risk Governance is the authorit
 ## Further Notes
 
 - This specification operationalizes ADR-0001 and intentionally supersedes the current owner-funded, shared-basket prototype.
-- The glossary's terms are normative. In particular, use `Eligible Asset`, `Isolated Market`, `Canonical Stablecoin`, `Dutch Auction`, `Impaired Market`, `Bad Debt`, and `Risk Governance` in product and implementation language.
+- The glossary's terms are normative. In particular, use `Eligible Asset`, `Isolated Market`, `Canonical Stablecoin`, `Direct Liquidation`, `Impaired Market`, `Bad Debt`, and `Risk Governance` in product and implementation language.
 - The prototype should remain honest about testnet assumptions and should make unsafe or unavailable market conditions visible rather than presenting success-shaped fallbacks.
 - The implementation may be delivered in vertical slices, but every slice must preserve market isolation and must not reintroduce a shared basket or direct seizure as an interim public contract.
