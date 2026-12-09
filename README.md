@@ -261,22 +261,82 @@ unpauses the token.
 - **Market isolation:** one market's risk, bad debt, recovery, or liquidity
   never changes another market's position.
 
-## Important limitations
+## Unsafe position simulation
 
-- The mock deployment owner controls mock token minting, token pausing, and
-  mock oracle prices; the Base fork uses the real token/feed behavior.
-- The registry and upgrade authority are governance-controlled, while market
-  activation is permissionless for cataloged assets.
-- The contracts are a portfolio/testnet prototype, not audited production
-  lending infrastructure.
-- Real tokenized stocks still require issuer, compliance, transfer, custody,
-  and oracle due diligence before any production use.
+1. Ensure the market has USDC liquidity so the borrower receives actual debt rather than a pending borrow.
+2. Deposit stock collateral and borrow near the effective borrow LTV. Defaults are:
+   • Liquidation threshold: 65%
+   • Safety margin: 15%
+   • Effective borrow LTV: 50%
+3. Lower the stock price below the liquidation price.
+
+For example, if the stock starts at $250, borrowing at 50% LTV becomes unsafe below approximately:
+
+$250 × 50% ÷ 65% = $192.31
+
+Use:
+
+scripts/set-local-price.sh AAPL 100
+
+Check the position:
+
+RPC_URL=http://127.0.0.1:8545
+PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+MARKET=`scripts/get-market-address.sh AAPL`
+echo $MARKET
+
+
+cast call "$MARKET" \
+  "getBorrowers()(address[])" \
+  --rpc-url http://127.0.0.1:8545
+
+
+cast call "$MARKET" \
+  "healthFactor(address)(uint256)" "$BORROWER" \
+  --rpc-url http://127.0.0.1:8545
+
+BORROWER=0x70997970C51812dc3A010C7d01b50e0d17dc79C8  
+
+cast call "$MARKET" \
+  "liquidationPrice(address)(uint256)" "$BORROWER" \
+  --rpc-url http://127.0.0.1:8545
+
+WALLET_C_PK=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a
+WALLET_D_PK=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6
+WALLET_E_PK=0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a
+
+A health factor below 1e18 is unsafe. Then start a liquidation auction:
+
+LIQUIDATOR_PRIVATE_KEY=$WALLET_C_PK
+echo $LIQUIDATOR_PRIVATE_KEY
+
+cast call "$MARKET" \
+  "getMarketPosition(address)(uint256,uint256,uint256,uint256,uint256,uint256,uint256)" \
+  "$BORROWER" \
+  --rpc-url "$RPC_URL"
+
+  collateral is the first returned
+
+COLLATERAL_AMOUNT=2500000000
+
+cast send "$MARKET" \
+"startAuction(address,uint256)(uint256)" \
+"$BORROWER" "$COLLATERAL_AMOUNT" \
+--rpc-url http://127.0.0.1:8545 \
+--private-key "$LIQUIDATOR_PRIVATE_KEY"
+
+
+Do not advance time past the stale threshold or pause collateral transfers for this scenario; either condition impairs the market and blocks auction creation/settlement.
+
+
+## impaired market simulation
 
   For the local Base fork, simulate a stale-oracle impairment like this:
 
 RPC_URL=http://127.0.0.1:8545
 PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
-MARKET=0x... # target market address
+MARKET=`scripts/get-market-address.sh AAPL`
+echo $MARKET
 
 Advance Anvil past the default 72-hour threshold:
 
@@ -306,6 +366,7 @@ Then recover the market through the governance account:
 cast send "$MARKET" "recoverMarket()" \
   --rpc-url "$RPC_URL" \
   --private-key "$PRIVATE_KEY"
+
 
 For collateral-transfer impairment instead, pause the mock stock token, then call refreshMarketState(); the reason will be CollateralTransfersPaused.
 

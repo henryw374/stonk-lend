@@ -687,6 +687,19 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "getBorrowers",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "activeBorrowers",
+        "type": "address[]",
+        "internalType": "address[]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getCollateralBalance",
     "inputs": [
       {

@@ -105,6 +105,8 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     }
 
     mapping(address => Position) public positions;
+    address[] private borrowers;
+    mapping(address => bool) private borrowerTracked;
     mapping(address => uint256) public pendingBorrow;
     mapping(address => bool) private pendingBorrowQueued;
     address[] private pendingBorrowQueue;
@@ -501,6 +503,22 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         return positions[borrower].collateral;
     }
 
+    /// @notice Return borrowers with currently deposited collateral.
+    function getBorrowers() external view returns (address[] memory activeBorrowers) {
+        uint256 activeCount;
+        for (uint256 i; i < borrowers.length; ++i) {
+            if (positions[borrowers[i]].collateral > 0) activeCount++;
+        }
+
+        activeBorrowers = new address[](activeCount);
+        uint256 activeIndex;
+        for (uint256 i; i < borrowers.length; ++i) {
+            if (positions[borrowers[i]].collateral > 0) {
+                activeBorrowers[activeIndex++] = borrowers[i];
+            }
+        }
+    }
+
     function pendingInterest(address borrower) public view returns (uint256) {
         Position storage position = positions[borrower];
         if (position.principal == 0) return 0;
@@ -814,6 +832,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         if (amount == 0) revert ZeroAmount();
         _price();
         _requireTransfersLive();
+        _trackBorrower(borrower);
         positions[borrower].collateral += amount;
         eligibleAsset.safeTransferFrom(borrower, address(this), amount);
         emit Deposited(borrower, amount);
@@ -825,8 +844,15 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         if (amount == 0) revert ZeroAmount();
         _price();
         _requireTransfersLive();
+        _trackBorrower(borrower);
         positions[borrower].collateral += amount;
         emit Deposited(borrower, amount);
+    }
+
+    function _trackBorrower(address borrower) internal {
+        if (borrowerTracked[borrower]) return;
+        borrowerTracked[borrower] = true;
+        borrowers.push(borrower);
     }
 
     function _requestBorrow(address borrower, uint256 requestedBorrow) internal {

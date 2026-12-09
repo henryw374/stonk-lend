@@ -6,6 +6,7 @@ solc = "0.8.30"
 hardfork = "base:Denim"
 optimizer = true
 optimizer_runs = 200
+via_ir = true
 fs_permissions = [
   { access = "read", path = "./config" },
   { access = "write", path = "./frontend" },

@@ -100,6 +100,29 @@ contract StonkLendTest is Test {
         assertEq(market.debtWithInterest(other), 0);
     }
 
+    function testGetBorrowersReturnsOnlyAddressesWithDepositedCollateral() public {
+        stock.mint(other, INITIAL_STOCK_BALANCE);
+        vm.prank(other);
+        stock.approve(address(market), type(uint256).max);
+
+        vm.prank(borrower);
+        market.deposit(1 ether);
+        vm.prank(other);
+        market.deposit(2 ether);
+
+        address[] memory borrowers = market.getBorrowers();
+        assertEq(borrowers.length, 2);
+        assertEq(borrowers[0], borrower);
+        assertEq(borrowers[1], other);
+
+        vm.prank(borrower);
+        market.withdraw(1 ether);
+
+        borrowers = market.getBorrowers();
+        assertEq(borrowers.length, 1);
+        assertEq(borrowers[0], other);
+    }
+
     function testBorrowBoundaryAndUnsafeWithdrawalRevert() public {
         uint256 maxBorrowable = _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT);
         uint256 successfulWithdrawal = 2 ether;
