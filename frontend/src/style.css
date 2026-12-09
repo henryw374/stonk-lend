@@ -90,6 +90,11 @@ h3 { font-size: 1rem; }
 .notice-info { color: #365447; background: #e8f1e7; }
 .notice-error { color: #8a3026; background: #fbe9e6; }
 @keyframes notice-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+.transaction-modal-backdrop { position: fixed; z-index: 30; inset: 0; display: grid; place-items: start center; padding: 18px; background: rgba(23, 33, 27, .12); pointer-events: auto; }
+.transaction-modal { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; width: min(440px, 100%); margin-top: 8vh; padding: 14px 10px 14px 16px; border: 1px solid; border-radius: 11px; box-shadow: 0 14px 36px rgba(27, 55, 39, .2); pointer-events: auto; animation: notice-in .2s ease-out; }
+.transaction-modal p { margin: 0; overflow-wrap: anywhere; }
+.transaction-modal-success { color: #365447; border-color: #b7d2b4; background: #e8f1e7; }
+.transaction-modal-error { color: #8a3026; border-color: #e5b8b1; background: #fbe9e6; }
 .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
 .metric-grid.compact { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .metric-grid div { display: grid; gap: 5px; padding: 13px; background: #f4f7f3; border-radius: 9px; }

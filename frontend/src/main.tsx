@@ -74,6 +74,10 @@ type BorrowPreview = {
   fundedNow: bigint;
   pendingAfter: bigint;
 };
+type TransactionNotice = {
+  kind: "success" | "error";
+  message: string;
+};
 const registryAddress = import.meta.env.VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS as Address | undefined;
 const queryClient = new QueryClient();
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
@@ -130,6 +134,8 @@ function App() {
   const [withdrawMaxSafeSelected, setWithdrawMaxSafeSelected] = useState(false);
   const [withdrawLiquidityAmount, setWithdrawLiquidityAmount] = useState("");
   const [notice, setNotice] = useState("Select a wallet and market.");
+  const [transactionNotice, setTransactionNotice] = useState<TransactionNotice>();
+  const [transactionNoticePaused, setTransactionNoticePaused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("borrower");
   const [summaryRefreshKey, setSummaryRefreshKey] = useState(0);
@@ -148,6 +154,20 @@ function App() {
     setWithdrawMaxSafeSelected(false);
     setWithdrawLiquidityAmount("0");
   };
+  const showTransactionNotice = (kind: TransactionNotice["kind"], message: string) => {
+    setTransactionNoticePaused(false);
+    setTransactionNotice({ kind, message });
+  };
+  const closeTransactionNotice = () => {
+    setTransactionNotice(undefined);
+    setTransactionNoticePaused(false);
+  };
+
+  useEffect(() => {
+    if (!transactionNotice || transactionNoticePaused) return;
+    const timeout = window.setTimeout(closeTransactionNotice, 4_000);
+    return () => window.clearTimeout(timeout);
+  }, [transactionNotice, transactionNoticePaused]);
 
   const catalog = useReadContract({
     address: registryAddress,
@@ -232,7 +252,7 @@ function App() {
     const requiredCollateral = minimumCollateralForDebt(
       debt,
       currentPrice,
-      currentLiquidationThresholdBps,
+      currentEffectiveBorrowLtvBps,
       Number(assetDigits),
       Number(rawOracleDecimals),
     );
@@ -412,11 +432,14 @@ function App() {
       if (receipt?.status !== "success") throw new Error("Transaction reverted.");
       resetTransactionInputs();
       setNotice(`${label} confirmed.`);
+      showTransactionNotice("success", `${label} confirmed.`);
       await refreshCatalog();
       setSummaryRefreshKey((key) => key + 1);
       await reload();
     } catch (error) {
-      setNotice(`${label} failed: ${error instanceof Error ? error.message : String(error)}`);
+      const message = `${label} failed: ${error instanceof Error ? error.message : String(error)}`;
+      setNotice(message);
+      showTransactionNotice("error", message);
     } finally {
       setBusy(false);
     }
@@ -444,11 +467,14 @@ function App() {
       if (receipt.status !== "success") throw new Error("Transaction reverted.");
       resetTransactionInputs();
       setNotice(`${label} confirmed.`);
+      showTransactionNotice("success", `${label} confirmed.`);
       await refreshCatalog();
       setSummaryRefreshKey((key) => key + 1);
       await reload();
     } catch (error) {
-      setNotice(`${label} failed: ${error instanceof Error ? error.message : String(error)}`);
+      const message = `${label} failed: ${error instanceof Error ? error.message : String(error)}`;
+      setNotice(message);
+      showTransactionNotice("error", message);
     } finally {
       setBusy(false);
     }
@@ -518,11 +544,14 @@ function App() {
       if (borrowReceipt.status !== "success") throw new Error("Borrow transaction reverted.");
       resetTransactionInputs();
       setNotice("Deposit Collateral confirmed.");
+      showTransactionNotice("success", "Deposit Collateral confirmed.");
       await refreshCatalog();
       setSummaryRefreshKey((key) => key + 1);
       await reload();
     } catch (error) {
-      setNotice(`Deposit Collateral failed: ${error instanceof Error ? error.message : String(error)}`);
+      const message = `Deposit Collateral failed: ${error instanceof Error ? error.message : String(error)}`;
+      setNotice(message);
+      showTransactionNotice("error", message);
     } finally {
       setBusy(false);
     }
@@ -746,6 +775,21 @@ function App() {
 
   return (
     <main className="app-shell">
+      {transactionNotice && <div
+        className="transaction-modal-backdrop"
+      >
+        <div
+          className={`transaction-modal transaction-modal-${transactionNotice.kind}`}
+          role="dialog"
+          aria-modal="true"
+          aria-live="polite"
+          onMouseEnter={() => setTransactionNoticePaused(true)}
+          onMouseLeave={() => setTransactionNoticePaused(false)}
+        >
+          <p>{transactionNotice.message}</p>
+          <button className="notice-dismiss" type="button" aria-label="Close transaction message" onClick={closeTransactionNotice}>×</button>
+        </div>
+      </div>}
       <header className="topbar">
         <div className="brand">
           <span className="eyebrow">{appChain.name.toUpperCase()}</span>

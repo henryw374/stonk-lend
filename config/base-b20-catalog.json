@@ -3,8 +3,11 @@
   "canonicalStablecoin": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
   "usdcWhale": "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
   "source": "https://api.coinbase.com/v1/tokenized-stocks",
-  "fetchedAt": "2026-12-09T14:41:26.673Z",
+  "fetchedAt": "2026-12-09T15:39:33.055Z",
   "entryCount": 14,
+  "forkBlock": 68187975,
+  "whaleMinUnits": "10",
+  "whaleLookbackBlocks": 20000,
   "entries": [
     {
       "symbol": "AAPLc",
@@ -12,7 +15,7 @@
       "asset": "0xb200000000000000000000C2e324d24d7eEcd1fb",
       "oracle": "0x787f13dEa48Db0897CbCDD985de77809D837F988",
       "decimals": 8,
-      "whale": "0x278d858f05b94576c1e6f73285886876ff6ef8d2"
+      "whale": "0xF5FCB9CDAFcE67d50AfEf298F88E709d2B946BA6"
     },
     {
       "symbol": "AMZNc",
@@ -118,8 +121,5 @@
       "decimals": 8,
       "whale": "0x51C72848c68a965f66FA7a88855F9f7784502a7F"
     }
-  ],
-  "forkBlock": 68187975,
-  "whaleMinUnits": "10",
-  "whaleLookbackBlocks": 20000
+  ]
 }
