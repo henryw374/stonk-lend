@@ -82,6 +82,7 @@ const registryAddress = import.meta.env.VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS as
 const queryClient = new QueryClient();
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
 const MAX_UINT256 = (1n << 256n) - 1n;
+const DEFAULT_LIQUIDATION_THRESHOLD_BPS = 6_500n;
 
 function short(address?: Address) {
   return address ? `${address.slice(0, 6)}…${address.slice(-4)}` : "Not connected";
@@ -165,7 +166,7 @@ function App() {
 
   useEffect(() => {
     if (!transactionNotice || transactionNoticePaused) return;
-    const timeout = window.setTimeout(closeTransactionNotice, 4_000);
+    const timeout = window.setTimeout(closeTransactionNotice, 1_000);
     return () => window.clearTimeout(timeout);
   }, [transactionNotice, transactionNoticePaused]);
 
@@ -213,7 +214,7 @@ function App() {
       setLiquidityClaim(undefined);
       setAvailableLiquidityWithdrawal(undefined);
       setEffectiveBorrowLtvBps(undefined);
-      setLiquidationThresholdBps(undefined);
+      setLiquidationThresholdBps(DEFAULT_LIQUIDATION_THRESHOLD_BPS);
       setSafetyMarginInput("15.00");
       return;
     }
@@ -749,6 +750,14 @@ function App() {
   })();
   const safetyMarginInvalid = safetyMarginValue === undefined
     || (liquidationThresholdBps !== undefined && safetyMarginValue + 1_000n >= liquidationThresholdBps);
+  const safetyMarginHint = liquidationThresholdBps === undefined
+    ? "Loading max LTV…"
+    : safetyMarginValue === undefined
+      ? "Enter a valid safety margin."
+      : <>Effective borrow LTV of {formatDisplayAmount(
+        liquidationThresholdBps > safetyMarginValue ? liquidationThresholdBps - safetyMarginValue : 0n,
+        2,
+      )}%, max LTV is {formatDisplayAmount(liquidationThresholdBps, 2)}%.</>;
   const maxImmediatelyLoanable = pendingBorrowDemand < supplyLimit ? pendingBorrowDemand : supplyLimit;
   const borrowerMarkets = markets.filter((market) => {
     const summary = summaryFor(market);
@@ -758,6 +767,18 @@ function App() {
     const summary = summaryFor(market);
     return summary && summary.lenderClaim > 0n;
   });
+  const hasBorrowerPosition = borrowerMarkets.length > 0;
+  const hasLenderPosition = lenderMarkets.length > 0;
+  const hasSinglePositionView = hasBorrowerPosition !== hasLenderPosition;
+
+  useEffect(() => {
+    if (hasBorrowerPosition && !hasLenderPosition) {
+      setViewMode("borrower");
+    } else if (hasLenderPosition && !hasBorrowerPosition) {
+      setViewMode("lender");
+    }
+  }, [hasBorrowerPosition, hasLenderPosition]);
+
   const connectWallet = async (walletConnector: (typeof connectors)[number]) => {
     try {
       await connectAsync({ connector: walletConnector });
@@ -848,13 +869,13 @@ function App() {
           </div>}
         </div>
       </section>}
-      <section className="panel role-selector" aria-label="View mode">
+      {!hasSinglePositionView && <section className="panel role-selector" aria-label="View mode">
         <span className="eyebrow">VIEW AS</span>
         <div className="row" role="group" aria-label="Borrower or lender view">
           <button className={`button ${viewMode === "borrower" ? "button-primary" : "button-quiet"}`} type="button" aria-pressed={viewMode === "borrower"} onClick={() => setViewMode("borrower")}>Borrower</button>
           <button className={`button ${viewMode === "lender" ? "button-primary" : "button-quiet"}`} type="button" aria-pressed={viewMode === "lender"} onClick={() => setViewMode("lender")}>Lender</button>
         </div>
-      </section>
+      </section>}
       <section className="panel">
         <div className="section-heading"><div><span className="eyebrow">MARKET</span><h2>Select a market</h2></div>        <span className="badge badge-neutral">{markets.length} markets</span></div>
         <div className="market-menu" ref={marketMenuRef}>
@@ -924,7 +945,7 @@ function App() {
           </div>
           {isFirstBorrow && <label>Safety margin for first borrow (%)
             <input aria-label="Safety margin for first borrow" type="number" min="0" step="0.01" value={safetyMarginInput} className={safetyMarginInvalid ? "input-invalid" : ""} aria-invalid={safetyMarginInvalid} onChange={(event) => setSafetyMarginInput(event.target.value)} />
-            <span className={`input-hint ${safetyMarginInvalid ? "capacity-limited" : ""}`}>Defaults to the market's current safety margin. Effective borrow LTV must stay above 10%.</span>
+            <span className={`input-hint ${safetyMarginInvalid ? "capacity-limited" : ""}`}>{safetyMarginHint}</span>
           </label>}
           <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !depositAmountValid || depositLimit === undefined || (isFirstBorrow && safetyMarginInvalid)} onClick={depositAndBorrow}>Deposit Collateral</button>
           {hasDepositedCollateral && <div className="panel panel-soft unwind-panel">
@@ -972,7 +993,7 @@ function App() {
           {position && effectiveBorrowLtvBps !== undefined && currentLtvBps > effectiveBorrowLtvBps && <p className="capacity-limited" role="alert">Warning: current LTV exceeds your effective borrow LTV. Repay debt or reduce your safety margin before borrowing more.</p>}
           {!isFirstBorrow && <label>Safety margin (%)
             <input aria-label="Safety margin" type="number" min="0" step="0.01" value={safetyMarginInput} className={safetyMarginInvalid ? "input-invalid" : ""} aria-invalid={safetyMarginInvalid} onChange={(event) => setSafetyMarginInput(event.target.value)} />
-            <span className={`input-hint ${safetyMarginInvalid ? "capacity-limited" : ""}`}>Effective borrow LTV must stay above 10%.</span>
+            <span className={`input-hint ${safetyMarginInvalid ? "capacity-limited" : ""}`}>{safetyMarginHint}</span>
           </label>}
           {!isFirstBorrow && <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || safetyMarginInvalid} onClick={updateSafetyMargin}>Update safety margin</button>}
           <p>Estimated idle collateral: {estimatedIdleCollateralPct === undefined ? "—" : `${formatDisplayAmount(estimatedIdleCollateralPct, 2)}%`}</p>

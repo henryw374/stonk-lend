@@ -150,13 +150,28 @@ contract StonkLendTest is Test {
         uint256 maxBorrowable = _maxBorrowable(market, STANDARD_COLLATERAL_AMOUNT);
         vm.startPrank(borrower);
         market.deposit(STANDARD_COLLATERAL_AMOUNT);
-        market.borrow(maxBorrowable);
+        market.borrow(maxBorrowable / 2);
         vm.warp(block.timestamp + 1 days);
         market.withdraw(type(uint256).max);
         vm.stopPrank();
 
         assertLt(market.getCollateralBalance(borrower), STANDARD_COLLATERAL_AMOUNT);
         assertGe(market.healthFactor(borrower), 1e18);
+    }
+
+    function testMaxSafeWithdrawalUsesEffectiveBorrowLtv() public {
+        vm.startPrank(borrower);
+        market.setSafetyMarginBps(1_000);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        market.borrow(1_000e6);
+        market.withdraw(type(uint256).max);
+        vm.stopPrank();
+
+        assertLt(market.getCollateralBalance(borrower), STANDARD_COLLATERAL_AMOUNT);
+        assertLe(
+            (market.debtWithInterest(borrower) * 10_000) / market.collateralValue(borrower),
+            market.effectiveBorrowLtvBps(borrower)
+        );
     }
 
     function testPartialAndFullRepaymentAndInterest() public {
@@ -388,6 +403,22 @@ contract StonkLendTest is Test {
         assertEq(market.pendingBorrow(borrower), 0);
         assertEq(market.debtWithInterest(borrower), currentCapacity);
         assertLe(market.debtWithInterest(borrower), market.collateralValue(borrower) * market.effectiveBorrowLtvBps(borrower) / 10_000);
+    }
+
+    function testLoweringSafetyMarginIncreasesPendingBorrowRequest() public {
+        market.withdrawLiquidity(MARKET_LIQUIDITY);
+        vm.startPrank(borrower);
+        market.depositAndBorrow(STANDARD_COLLATERAL_AMOUNT, type(uint256).max);
+        vm.stopPrank();
+
+        uint256 initialPending = market.pendingBorrow(borrower);
+        vm.prank(borrower);
+        market.setSafetyMarginBps(500);
+
+        uint256 increasedCapacity = market.maxBorrowable(borrower);
+        assertGt(increasedCapacity, initialPending);
+        assertEq(market.pendingBorrow(borrower), increasedCapacity);
+        assertEq(market.totalPendingBorrow(), increasedCapacity);
     }
 
     function testPreviewDepositBorrowSplitsImmediateAndPendingCapacity() public {

@@ -993,7 +993,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         uint256 debt = debtWithInterest(borrower);
         if (debt == 0) return position.collateral;
 
-        uint256 requiredValueUsd8 = _ceilDiv(debt * 100 * 10_000, liquidationThresholdBps);
+        uint256 requiredValueUsd8 = _ceilDiv(debt * 100 * 10_000, effectiveBorrowLtvBps(borrower));
         uint256 requiredValueAtOracleDecimals = oracleDecimals > 8
             ? requiredValueUsd8 * 10 ** (oracleDecimals - 8)
             : _ceilDiv(requiredValueUsd8, 10 ** (8 - oracleDecimals));
@@ -1009,10 +1009,14 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     function _refreshPendingBorrow(address borrower) internal {
         uint256 requested = pendingBorrow[borrower];
         uint256 capacity = maxBorrowable(borrower);
-        if (requested > capacity) {
-            totalPendingBorrow -= requested - capacity;
-            pendingBorrow[borrower] = capacity;
-            emit BorrowRequestUpdated(borrower, capacity);
+        if (requested > 0) {
+            if (requested > capacity) {
+                totalPendingBorrow -= requested - capacity;
+                pendingBorrow[borrower] = capacity;
+                emit BorrowRequestUpdated(borrower, capacity);
+            } else if (capacity > requested) {
+                _requestBorrow(borrower, type(uint256).max);
+            }
         }
     }
 
