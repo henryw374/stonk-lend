@@ -52,12 +52,13 @@ _Avoid_: Idle funds
 A live estimate of how much of a Lender's proposed deposit can be matched immediately against pending borrower demand; it is not lender-specific loan ownership.
 _Avoid_: Guaranteed allocation
 
-**Maximum Initial Borrowing LTV**:
-The highest loan-to-value ratio allowed when a Borrower initially borrows against collateral. It is set below the Liquidation Threshold LTV so the position has a safety buffer before liquidation becomes possible.
-_Avoid_: Maximum LTV, max LTV
+**Safety Margin**:
+A Borrower's per-market buffer, expressed in basis points, between the market Liquidation Threshold LTV and the Borrower's effective initial borrowing LTV. It defaults to 15% (1,500 bps), can be updated at any time, and must leave an effective LTV strictly above 10%.
+_Avoid_: Maximum initial
+, max LTV
 
 **Liquidation Threshold LTV**:
-The loan-to-value ratio at which a Borrower position becomes unsafe and eligible for liquidation. It is higher than the Maximum Initial Borrowing LTV and defines the boundary for maximum safe collateral withdrawal.
+The loan-to-value ratio at which a Borrower position becomes unsafe and eligible for liquidation. It defines the boundary for maximum safe collateral withdrawal and remains independent of the Borrower's Safety Margin.
 _Avoid_: Maximum LTV, max LTV
 
 ## Markets and risk

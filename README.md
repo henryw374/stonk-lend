@@ -45,17 +45,18 @@ upgrades. Risk Governance from the market's registry authorizes
 
 | Parameter | Default |
 |---|---:|
-| Maximum initial borrowing LTV | 50% |
+| Borrower safety margin | 15% (1,500 bps) |
 | Liquidation threshold LTV | 65% |
 | Interest | 5% simple APR |
 | Price freshness limit | 72 hours |
 | Auction duration | 1 day |
 | Maximum auction discount | 10% |
 
-The maximum initial borrowing LTV limits the loan when collateral is first
-borrowed. It is intentionally below the liquidation threshold LTV, which
-provides a safety buffer. A borrower may withdraw collateral only while the
-remaining position stays below the liquidation threshold.
+Each borrower has a per-market safety margin, defaulting to 15%. Effective
+initial borrowing LTV is the market liquidation threshold minus that margin.
+The margin can be updated at any time, but the effective LTV must remain
+strictly above 10%. Existing debt, health, withdrawals, and liquidation use
+the liquidation threshold.
 
 Values are normalized for the collateral token, oracle, and USDC decimals.
 Coinbase B20 assets and Chainlink NAV feeds use their onchain decimals; native

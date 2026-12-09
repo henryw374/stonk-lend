@@ -34,7 +34,7 @@ The frontend is a React and wagmi application for the isolated tokenized-equity 
 - Borrower view contains only borrower-relevant controls: collateral deposit, USDC borrow, repayment, collateral withdrawal, and the current position.
 - The market menu shows wallet-held collateral, deposited collateral value, and available initial borrowing capacity for each market.
 - Borrow capacity is constrained by both collateral-derived capacity and available market liquidity.
-- The borrower position panel shows current LTV and the market's maximum initial borrowing LTV as a muted reference.
+- The borrower position panel shows current LTV and the borrower's effective borrowing LTV (liquidation threshold less safety margin) as a muted reference, with a warning when current LTV exceeds it.
 - Deposit, borrow, and repayment inputs validate allowable amounts while the user types.
 - Each input shows a live amount-remaining hint:
   - collateral remaining in the wallet;

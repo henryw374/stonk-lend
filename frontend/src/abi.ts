@@ -528,6 +528,25 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "effectiveBorrowLtvBps",
+    "inputs": [
+      {
+        "name": "borrower",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "eligibleAsset",
     "inputs": [],
     "outputs": [
@@ -1003,19 +1022,6 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
-    "name": "maxLtvBps",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "maxPriceAge",
     "inputs": [],
     "outputs": [
@@ -1348,6 +1354,25 @@ export const stonkLendAbi = [
   },
   {
     "type": "function",
+    "name": "safetyMarginBps",
+    "inputs": [
+      {
+        "name": "borrower",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "scheduleRiskParameter",
     "inputs": [
       {
@@ -1401,6 +1426,19 @@ export const stonkLendAbi = [
         "name": "reason",
         "type": "bytes32",
         "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setSafetyMarginBps",
+    "inputs": [
+      {
+        "name": "marginBps",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [],
@@ -2150,6 +2188,25 @@ export const stonkLendAbi = [
   },
   {
     "type": "event",
+    "name": "SafetyMarginUpdated",
+    "inputs": [
+      {
+        "name": "borrower",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "safetyMarginBps",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "Upgraded",
     "inputs": [
       {
@@ -2249,7 +2306,7 @@ export const stonkLendAbi = [
   },
   {
     "type": "error",
-    "name": "ExceedsMaxLTV",
+    "name": "ExceedsEffectiveBorrowLTV",
     "inputs": []
   },
   {

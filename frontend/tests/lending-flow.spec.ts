@@ -46,7 +46,8 @@ test("a borrower action activates an eligible market without a separate activati
   await expect(page.getByText(/Wallet collateral:/)).toBeVisible();
   await expect(page.getByText("Estimated idle collateral: 100.00%")).toBeVisible();
   await expect(page.getByText(/Current LTV: [0-9.]+%/)).toBeVisible();
-  await expect(page.getByText(/max LTV: 65.00%/)).toBeVisible();
+  await expect(page.getByText(/effective borrow LTV: 50.00%/)).toBeVisible();
+  await expect(page.getByLabel("Safety margin")).toHaveValue("15.00");
   await expect(page.getByText(/Expected initial borrowing capacity:/)).toBeVisible();
   await expect(page.getByText(/Borrowed now:/)).toBeVisible();
   await expect(page.getByText(/Will be borrowed when liquidity arrives:/)).toBeVisible();

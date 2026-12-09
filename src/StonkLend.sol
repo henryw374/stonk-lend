@@ -49,7 +49,8 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     uint8 public oracleDecimals;
     uint256 public maxPriceAge;
 
-    uint256 public maxLtvBps;
+    // Retains the former risk-limit slot for proxy storage compatibility.
+    uint256 private __legacyRiskLimitSlot;
     uint256 public liquidationThresholdBps;
     uint256 public annualInterestBps;
     uint256 public auctionDuration;
@@ -65,7 +66,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     }
 
     enum RiskParameter {
-        MaxLtvBps,
+        Reserved0,
         LiquidationThresholdBps,
         AnnualInterestBps,
         MaxPriceAge,
@@ -143,6 +144,8 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     }
 
     RateSnapshot public rateSnapshot;
+    mapping(address => uint256) private _safetyMarginBps;
+    mapping(address => bool) private _safetyMarginSet;
 
     event MarketCreated(bytes32 indexed marketId, address indexed asset, address indexed stablecoin);
     event MarketStateChanged(MarketState state);
@@ -183,9 +186,10 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         uint256 indexed auctionId, address indexed borrower, uint256 amount, uint256 collateralRemaining
     );
     event BadDebtRecovered(address indexed payer, uint256 amount, uint256 remaining);
+    event SafetyMarginUpdated(address indexed borrower, uint256 safetyMarginBps);
 
     error ZeroAmount();
-    error ExceedsMaxLTV();
+    error ExceedsEffectiveBorrowLTV();
     error WouldBreachLiquidationThreshold();
     error InsufficientLiquidity();
     error Overpayment();
@@ -235,7 +239,6 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         assetDecimals = assetDecimals_;
         oracleDecimals = oracleDecimals_;
         maxPriceAge = DEFAULT_MAX_PRICE_AGE;
-        maxLtvBps = 5_000;
         liquidationThresholdBps = 6_500;
         annualInterestBps = 500;
         auctionDuration = 1 days;
@@ -416,9 +419,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         PendingRiskChange memory change = pendingRiskChanges[parameter];
         if (!change.exists) revert NoPendingRiskChange();
         if (block.timestamp < change.eta) revert TimelockNotExpired();
-        if (parameter == RiskParameter.MaxLtvBps) {
-            maxLtvBps = change.value;
-        } else if (parameter == RiskParameter.LiquidationThresholdBps) {
+        if (parameter == RiskParameter.LiquidationThresholdBps) {
             liquidationThresholdBps = change.value;
         } else if (parameter == RiskParameter.AnnualInterestBps) {
             annualInterestBps = change.value;
@@ -437,10 +438,10 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     }
 
     function _validateRiskParameter(RiskParameter parameter, uint256 value, address targetOracle) internal view {
-        if (parameter == RiskParameter.MaxLtvBps) {
-            if (value == 0 || value >= liquidationThresholdBps || value > 8_000) revert InvalidMarketParameters();
+        if (parameter == RiskParameter.Reserved0) {
+            revert InvalidMarketParameters();
         } else if (parameter == RiskParameter.LiquidationThresholdBps) {
-            if (value <= maxLtvBps || value > 9_500) revert InvalidMarketParameters();
+            if (value <= 1_000 || value > 9_500) revert InvalidMarketParameters();
         } else if (parameter == RiskParameter.AnnualInterestBps) {
             if (value > 5_000) revert InvalidMarketParameters();
         } else if (parameter == RiskParameter.MaxPriceAge) {
@@ -520,7 +521,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     }
 
     function maxBorrowable(address borrower) public view returns (uint256) {
-        uint256 maxDebt = (collateralValue(borrower) * maxLtvBps) / 10_000;
+        uint256 maxDebt = (collateralValue(borrower) * effectiveBorrowLtvBps(borrower)) / 10_000;
         uint256 debt = debtWithInterest(borrower);
         return maxDebt > debt ? maxDebt - debt : 0;
     }
@@ -531,7 +532,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         returns (uint256 capacity, uint256 fundedNow, uint256 pendingAfter)
     {
         uint256 collateral = positions[borrower].collateral + collateralAmount;
-        uint256 maxDebt = (_valueUsdc(collateral) * maxLtvBps) / 10_000;
+        uint256 maxDebt = (_valueUsdc(collateral) * effectiveBorrowLtvBps(borrower)) / 10_000;
         uint256 debt = debtWithInterest(borrower);
         uint256 totalCapacity = maxDebt > debt ? maxDebt - debt : 0;
         uint256 existingPending = pendingBorrow[borrower];
@@ -539,6 +540,23 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         uint256 cash = cashLiquidity();
         fundedNow = capacity < cash ? capacity : cash;
         pendingAfter = capacity - fundedNow;
+    }
+
+    function safetyMarginBps(address borrower) public view returns (uint256) {
+        return _safetyMarginSet[borrower] ? _safetyMarginBps[borrower] : 1_500;
+    }
+
+    function effectiveBorrowLtvBps(address borrower) public view returns (uint256) {
+        uint256 margin = safetyMarginBps(borrower);
+        return liquidationThresholdBps > margin ? liquidationThresholdBps - margin : 0;
+    }
+
+    function setSafetyMarginBps(uint256 marginBps) external {
+        if (liquidationThresholdBps <= marginBps + 1_000) revert InvalidMarketParameters();
+        _safetyMarginBps[msg.sender] = marginBps;
+        _safetyMarginSet[msg.sender] = true;
+        emit SafetyMarginUpdated(msg.sender, marginBps);
+        _refreshPendingBorrow(msg.sender);
     }
 
     function liquidationPrice(address borrower) public view returns (uint256) {
@@ -873,7 +891,7 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         _requireTransfersLive();
         _accrueMarket();
         _accrue(msg.sender);
-        if (amount > maxBorrowable(msg.sender)) revert ExceedsMaxLTV();
+        if (amount > maxBorrowable(msg.sender)) revert ExceedsEffectiveBorrowLTV();
         if (amount > canonicalStablecoin.balanceOf(address(this))) revert InsufficientLiquidity();
         uint256 pending = pendingBorrow[msg.sender];
         if (pending > 0) {

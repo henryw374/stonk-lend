@@ -55,13 +55,13 @@ function minimumCollateralForDebt(
 function collateralForPendingBorrow(
   pendingBorrow: bigint,
   price: bigint,
-  maxLtvBps: bigint,
+  effectiveBorrowLtvBps: bigint,
   assetDecimals: number,
   oracleDecimals: number,
 ) {
-  if (pendingBorrow === 0n || price === 0n || maxLtvBps === 0n) return 0n;
+  if (pendingBorrow === 0n || price === 0n || effectiveBorrowLtvBps === 0n) return 0n;
   let numerator = pendingBorrow * 100n * 10_000n * (10n ** BigInt(assetDecimals));
-  let denominator = price * maxLtvBps;
+  let denominator = price * effectiveBorrowLtvBps;
   if (oracleDecimals > 8) {
     denominator *= 10n ** BigInt(oracleDecimals - 8);
   } else {
@@ -120,7 +120,9 @@ function App() {
   const [liquidity, setLiquidity] = useState<bigint>();
   const [liquidityClaim, setLiquidityClaim] = useState<bigint>();
   const [availableLiquidityWithdrawal, setAvailableLiquidityWithdrawal] = useState<bigint>();
-  const [maxLtvBps, setMaxLtvBps] = useState<bigint>();
+  const [effectiveBorrowLtvBps, setEffectiveBorrowLtvBps] = useState<bigint>();
+  const [liquidationThresholdBps, setLiquidationThresholdBps] = useState<bigint>();
+  const [safetyMarginInput, setSafetyMarginInput] = useState("15.00");
   const [collateralAmount, setCollateralAmount] = useState("");
   const [supplyAmount, setSupplyAmount] = useState("");
   const [repayAmount, setRepayAmount] = useState("");
@@ -190,10 +192,12 @@ function App() {
       setLiquidity(undefined);
       setLiquidityClaim(undefined);
       setAvailableLiquidityWithdrawal(undefined);
-      setMaxLtvBps(undefined);
+      setEffectiveBorrowLtvBps(undefined);
+      setLiquidationThresholdBps(undefined);
+      setSafetyMarginInput("15.00");
       return;
     }
-    const [currentPosition, currentPendingBorrow, currentLiquidity, currentClaim, currentAvailableWithdrawal, rawMarketPrice, rawLiquidationThresholdBps, rawMaxLtvBps, rawOracleDecimals] = await Promise.all([
+    const [currentPosition, currentPendingBorrow, currentLiquidity, currentClaim, currentAvailableWithdrawal, rawMarketPrice, rawLiquidationThresholdBps, rawEffectiveBorrowLtvBps, rawSafetyMarginBps, rawOracleDecimals] = await Promise.all([
       address ? publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "getMarketPosition", args: [address] }) : undefined,
       address ? publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "pendingBorrow", args: [address] }) : 0n,
       publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "cashLiquidity" }),
@@ -201,7 +205,8 @@ function App() {
       address ? publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "availableWithdrawal", args: [address] }) : undefined,
       publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "price" }),
       publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "liquidationThresholdBps" }),
-      publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "maxLtvBps" }),
+      address ? publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "effectiveBorrowLtvBps", args: [address] }).catch(() => undefined) : undefined,
+      address ? publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "safetyMarginBps", args: [address] }).catch(() => 1_500n) : 1_500n,
       publicClient.readContract({ address: selectedMarket.market, abi: stonkLendAbi, functionName: "oracleDecimals" }),
     ]);
     if (version !== reloadVersion.current) return;
@@ -214,8 +219,14 @@ function App() {
     setAvailableLiquidityWithdrawal(currentAvailableWithdrawal as bigint | undefined);
     const currentPrice = rawMarketPrice as bigint;
     const currentLiquidationThresholdBps = rawLiquidationThresholdBps as bigint;
-    const currentMaxLtvBps = rawMaxLtvBps as bigint;
-    setMaxLtvBps(currentLiquidationThresholdBps);
+    const currentSafetyMarginBps = rawSafetyMarginBps as bigint;
+    const currentEffectiveBorrowLtvBps = (rawEffectiveBorrowLtvBps as bigint | undefined)
+      ?? (currentLiquidationThresholdBps > currentSafetyMarginBps
+        ? currentLiquidationThresholdBps - currentSafetyMarginBps
+        : 0n);
+    setEffectiveBorrowLtvBps(currentEffectiveBorrowLtvBps);
+    setLiquidationThresholdBps(currentLiquidationThresholdBps);
+    setSafetyMarginInput(formatDisplayAmount(currentSafetyMarginBps, 2));
     const collateral = typedPosition?.[0] ?? 0n;
     const debt = typedPosition?.[4] ?? 0n;
     const requiredCollateral = minimumCollateralForDebt(
@@ -234,7 +245,7 @@ function App() {
       const idleCollateral = collateralForPendingBorrow(
         pending,
         currentPrice,
-        currentMaxLtvBps,
+        currentEffectiveBorrowLtvBps,
         Number(assetDigits),
         Number(rawOracleDecimals),
       );
@@ -319,14 +330,14 @@ function App() {
           unfundedCollateral: 0n,
         }] as const;
       }
-      const [marketPosition, unlentLiquidity, pendingBorrow, lenderClaim, lenderAvailable, marketPrice, maxLtvBps, oracleDigits] = await Promise.all([
+      const [marketPosition, unlentLiquidity, pendingBorrow, lenderClaim, lenderAvailable, marketPrice, effectiveBorrowLtvBps, oracleDigits] = await Promise.all([
         publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "getMarketPosition", args: [address] }),
         publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "cashLiquidity" }),
         publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "totalPendingBorrow" }),
         publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "liquidityClaim", args: [address] }),
         publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "availableWithdrawal", args: [address] }),
         publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "price" }),
-        publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "maxLtvBps" }),
+        publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "effectiveBorrowLtvBps", args: [address] }).catch(() => 5_000n),
         publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "oracleDecimals" }),
       ]);
       const position = marketPosition as readonly bigint[];
@@ -345,7 +356,7 @@ function App() {
         unfundedCollateral: collateralForPendingBorrow(
           pendingBorrowAmount,
           marketPrice as bigint,
-          maxLtvBps as bigint,
+          effectiveBorrowLtvBps as bigint,
           Number(assetDigits),
           Number(oracleDigits),
         ),
@@ -492,6 +503,28 @@ function App() {
     );
   };
 
+  const updateSafetyMargin = () => {
+    if (!selectedMarket || !address) return;
+    let marginBps: bigint;
+    try {
+      marginBps = parseUnits(safetyMarginInput || "0", 2);
+    } catch {
+      setNotice("Update safety margin failed: enter a valid percentage.");
+      return;
+    }
+    if (liquidationThresholdBps === undefined || marginBps + 1_000n >= liquidationThresholdBps) {
+      setNotice("Update safety margin failed: effective borrow LTV must be greater than 10%.");
+      return;
+    }
+    void execute("Update safety margin", async () => writeContractAsync({
+      address: selectedMarket.market,
+      abi: stonkLendAbi,
+      functionName: "setSafetyMarginBps",
+      args: [marginBps],
+      gas: 1_000_000n,
+    }));
+  };
+
   const wrongNetwork = isConnected && chainId !== appChain.id;
   const hasAttachedMarket = Boolean(selectedMarket && selectedMarket.market !== ZERO_ADDRESS);
   const selectedStablecoin = (stablecoin.data || registryStablecoin.data) as Address | undefined;
@@ -585,6 +618,16 @@ function App() {
   const lenderAvailable = availableLiquidityWithdrawal ?? 0n;
   const lenderLoanedOut = lenderClaim > lenderAvailable ? lenderClaim - lenderAvailable : 0n;
   const currentLtvBps = position && position[1] > 0n ? (position[4] * 10_000n) / position[1] : 0n;
+  const safetyMarginValue = (() => {
+    try {
+      return parseUnits(safetyMarginInput || "0", 2);
+    } catch {
+      return undefined;
+    }
+  })();
+  const safetyMarginInvalid = safetyMarginValue === undefined
+    || liquidationThresholdBps === undefined
+    || safetyMarginValue + 1_000n >= liquidationThresholdBps;
   const maxImmediatelyLoanable = pendingBorrowDemand < supplyLimit ? pendingBorrowDemand : supplyLimit;
   const borrowerMarkets = markets.filter((market) => {
     const summary = summaryFor(market);
@@ -740,7 +783,7 @@ function App() {
               : !hasAttachedMarket
                 ? "No USDC is available to borrow yet. Deposit collateral now and your loan will be funded automatically when a lender supplies USDC."
                 : borrowPreview
-                  ? <>Expected initial borrowing capacity: <DisplayAmount value={borrowPreview.capacity} decimals={stablecoinDecimals} /> USDC. This is below the liquidation threshold to preserve a safety buffer. Borrowed now: <DisplayAmount value={borrowPreview.fundedNow} decimals={stablecoinDecimals} /> USDC. Will be borrowed when liquidity arrives: <DisplayAmount value={borrowPreview.pendingAfter} decimals={stablecoinDecimals} /> USDC.</>
+                  ? <>Expected initial borrowing capacity: <DisplayAmount value={borrowPreview.capacity} decimals={stablecoinDecimals} /> USDC. This is below the liquidation threshold by your safety margin. Borrowed now: <DisplayAmount value={borrowPreview.fundedNow} decimals={stablecoinDecimals} /> USDC. Will be borrowed when liquidity arrives: <DisplayAmount value={borrowPreview.pendingAfter} decimals={stablecoinDecimals} /> USDC.</>
                   : "Loading borrowing preview…"}
           </div>
           <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !depositAmountValid || depositLimit === undefined} onClick={depositAndBorrow}>Deposit collateral and borrow</button>
@@ -785,7 +828,13 @@ function App() {
           <div className="section-heading"><div><span className="eyebrow">POSITION</span><h2>Current account</h2></div></div>
           <p>Wallet collateral: <DisplayAmount value={walletCollateralBalance} decimals={assetDecimals} /></p>
           <p>Deposited collateral: {position ? <DisplayAmount value={position[0]} decimals={assetDecimals} /> : "—"}</p>
-          <p>Current LTV: {position ? `${formatDisplayAmount(currentLtvBps, 2)}%` : "—"} <span className="position-reference">(max LTV: {maxLtvBps === undefined ? "—" : `${formatDisplayAmount(maxLtvBps, 2)}%`})</span></p>
+          <p>Current LTV: {position ? `${formatDisplayAmount(currentLtvBps, 2)}%` : "—"} <span className="position-reference">(effective borrow LTV: {effectiveBorrowLtvBps === undefined ? "—" : `${formatDisplayAmount(effectiveBorrowLtvBps, 2)}%`})</span></p>
+          {position && effectiveBorrowLtvBps !== undefined && currentLtvBps > effectiveBorrowLtvBps && <p className="capacity-limited" role="alert">Warning: current LTV exceeds your effective borrow LTV. Repay debt or reduce your safety margin before borrowing more.</p>}
+          <label>Safety margin (%)
+            <input aria-label="Safety margin" type="number" min="0" step="0.01" value={safetyMarginInput} className={safetyMarginInvalid ? "input-invalid" : ""} aria-invalid={safetyMarginInvalid} onChange={(event) => setSafetyMarginInput(event.target.value)} />
+            <span className={`input-hint ${safetyMarginInvalid ? "capacity-limited" : ""}`}>Effective borrow LTV must stay above 10%.</span>
+          </label>
+          <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || safetyMarginInvalid} onClick={updateSafetyMargin}>Update safety margin</button>
           <p>Estimated idle collateral: {estimatedIdleCollateralPct === undefined ? "—" : `${formatDisplayAmount(estimatedIdleCollateralPct, 2)}%`}</p>
           <p>Funded debt: {position ? <DisplayAmount value={position[4]} decimals={stablecoinDecimals} /> : "—"} USDC</p>
           <p>Pending borrow request: {position ? <DisplayAmount value={pendingBorrowPosition} decimals={stablecoinDecimals} /> : "—"} USDC</p>

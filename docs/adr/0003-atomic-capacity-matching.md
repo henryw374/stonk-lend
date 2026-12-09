@@ -29,10 +29,10 @@ available cash, and a Lender's pooled claim.
 
 ### Borrower capacity is automatic and may be pending
 
-- Depositing collateral requests the maximum initial borrowing capacity
+- Depositing collateral requests the effective initial borrowing capacity derived from the borrower's safety margin
   supported by the deposited collateral and the market's available liquidity.
   This capacity is below the liquidation threshold LTV so the position retains
-  a safety buffer. There is no lower borrow-target input; a borrower borrows
+  the borrower's safety margin. There is no lower borrow-target input; a borrower borrows
   less by depositing less collateral.
 - If sufficient USDC is available, the supported amount becomes funded debt
   immediately and follows the existing interest and risk rules.

@@ -74,7 +74,7 @@ contract StonkLendTest is Test {
     }
 
     function _maxBorrowable(StonkLend market_, uint256 collateralAmount) internal view returns (uint256) {
-        return (_collateralValue(market_, collateralAmount) * market_.maxLtvBps()) / 10_000;
+        return (_collateralValue(market_, collateralAmount) * market_.effectiveBorrowLtvBps(borrower)) / 10_000;
     }
 
     function testBorrowerLifecycleIsIsolatedToOneMarket() public {
@@ -105,7 +105,7 @@ contract StonkLendTest is Test {
         uint256 successfulWithdrawal = 2 ether;
         vm.startPrank(borrower);
         market.deposit(STANDARD_COLLATERAL_AMOUNT);
-        vm.expectRevert(StonkLend.ExceedsMaxLTV.selector);
+        vm.expectRevert(StonkLend.ExceedsEffectiveBorrowLTV.selector);
         market.borrow(maxBorrowable + 1);
         market.borrow(maxBorrowable);
         vm.expectRevert(StonkLend.WouldBreachLiquidationThreshold.selector);
@@ -113,6 +113,37 @@ contract StonkLendTest is Test {
         market.withdraw(successfulWithdrawal);
         vm.stopPrank();
         assertEq(stock.balanceOf(borrower), INITIAL_STOCK_BALANCE - STANDARD_COLLATERAL_AMOUNT + successfulWithdrawal);
+    }
+
+    function testSafetyMarginDefaultsAndCanBeUpdatedWithStrictEffectiveLtvFloor() public {
+        assertEq(market.safetyMarginBps(borrower), 1_500);
+        assertEq(market.effectiveBorrowLtvBps(borrower), 5_000);
+
+        vm.prank(borrower);
+        market.setSafetyMarginBps(2_500);
+        assertEq(market.safetyMarginBps(borrower), 2_500);
+        assertEq(market.effectiveBorrowLtvBps(borrower), 4_000);
+
+        vm.prank(borrower);
+        vm.expectRevert(StonkLend.InvalidMarketParameters.selector);
+        market.setSafetyMarginBps(5_500);
+    }
+
+    function testGovernanceCanLowerThresholdWithoutRewritingInvalidSavedMargins() public {
+        vm.prank(borrower);
+        market.setSafetyMarginBps(5_000);
+
+        market.scheduleRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps, 5_500, address(0));
+        vm.warp(block.timestamp + market.governanceDelay());
+        market.executeRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps);
+
+        assertEq(market.safetyMarginBps(borrower), 5_000);
+        assertEq(market.effectiveBorrowLtvBps(borrower), 500);
+        vm.startPrank(borrower);
+        market.deposit(STANDARD_COLLATERAL_AMOUNT);
+        vm.expectRevert(StonkLend.ExceedsEffectiveBorrowLTV.selector);
+        market.borrow(2_000e6);
+        vm.stopPrank();
     }
 
     function testMaxSafeWithdrawalUsesExecutionTimeDebt() public {
@@ -190,7 +221,8 @@ contract StonkLendTest is Test {
         assertEq(debt, 0);
         assertEq(hf, type(uint256).max);
         assertEq(capacity, 0);
-        assertEq(market.maxLtvBps(), 5_000);
+        assertEq(market.safetyMarginBps(borrower), 1_500);
+        assertEq(market.effectiveBorrowLtvBps(borrower), 5_000);
         assertEq(market.liquidationThresholdBps(), 6_500);
         assertEq(market.annualInterestBps(), 500);
     }
@@ -232,21 +264,21 @@ contract StonkLendTest is Test {
     }
 
     function testGovernanceSchedulesAndActivatesBoundedRiskChangeAfterDelay() public {
-        bytes32 actionId = market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 4_000, address(0));
+        bytes32 actionId = market.scheduleRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps, 7_000, address(0));
         assertTrue(actionId != bytes32(0));
         (uint256 value, address targetOracle, uint256 eta, bool exists) =
-            market.pendingRiskChanges(StonkLend.RiskParameter.MaxLtvBps);
-        assertEq(value, 4_000);
+            market.pendingRiskChanges(StonkLend.RiskParameter.LiquidationThresholdBps);
+        assertEq(value, 7_000);
         assertEq(targetOracle, address(0));
         assertEq(eta, block.timestamp + market.governanceDelay());
         assertTrue(exists);
 
         vm.expectRevert(StonkLend.TimelockNotExpired.selector);
-        market.executeRiskParameter(StonkLend.RiskParameter.MaxLtvBps);
+        market.executeRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps);
         vm.warp(eta);
-        market.executeRiskParameter(StonkLend.RiskParameter.MaxLtvBps);
-        assertEq(market.maxLtvBps(), 4_000);
-        (,,, exists) = market.pendingRiskChanges(StonkLend.RiskParameter.MaxLtvBps);
+        market.executeRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps);
+        assertEq(market.liquidationThresholdBps(), 7_000);
+        (,,, exists) = market.pendingRiskChanges(StonkLend.RiskParameter.LiquidationThresholdBps);
         assertFalse(exists);
     }
 
@@ -263,7 +295,7 @@ contract StonkLendTest is Test {
     function testUnauthorizedCannotScheduleOrImpair() public {
         vm.startPrank(other);
         vm.expectRevert(StonkLend.NotRiskGovernance.selector);
-        market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 4_000, address(0));
+        market.scheduleRiskParameter(StonkLend.RiskParameter.Reserved0, 4_000, address(0));
         vm.expectRevert(StonkLend.NotRiskGovernance.selector);
         market.setMarketState(StonkLend.MarketState.Impaired, keccak256("oracle"));
         vm.stopPrank();
@@ -271,9 +303,9 @@ contract StonkLendTest is Test {
 
     function testParameterBoundsAndEmergencyReason() public {
         vm.expectRevert(StonkLend.InvalidMarketParameters.selector);
-        market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 9_000, address(0));
+        market.scheduleRiskParameter(StonkLend.RiskParameter.Reserved0, 9_000, address(0));
         vm.expectRevert(StonkLend.InvalidMarketParameters.selector);
-        market.scheduleRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps, 4_000, address(0));
+        market.scheduleRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps, 1_000, address(0));
 
         bytes32 reason = keccak256("oracle-stale");
         market.setMarketState(StonkLend.MarketState.Impaired, reason);
@@ -293,12 +325,12 @@ contract StonkLendTest is Test {
         );
         _register(secondStock, address(secondFeed), secondMarket);
 
-        market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 4_000, address(0));
+        market.scheduleRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps, 7_000, address(0));
         vm.warp(block.timestamp + market.governanceDelay());
-        market.executeRiskParameter(StonkLend.RiskParameter.MaxLtvBps);
+        market.executeRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps);
 
-        assertEq(market.maxLtvBps(), 4_000);
-        assertEq(secondMarket.maxLtvBps(), 5_000);
+        assertEq(market.liquidationThresholdBps(), 7_000);
+        assertEq(secondMarket.liquidationThresholdBps(), 6_500);
         assertEq(uint8(secondMarket.marketState()), uint8(StonkLend.MarketState.Active));
     }
 
@@ -809,12 +841,12 @@ contract StonkLendTest is Test {
         assertEq(uint8(market.marketState()), uint8(StonkLend.MarketState.Impaired));
         assertEq(uint8(secondMarket.marketState()), uint8(StonkLend.MarketState.Active));
 
-        market.scheduleRiskParameter(StonkLend.RiskParameter.MaxLtvBps, 4_000, address(0));
+        market.scheduleRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps, 7_000, address(0));
         vm.warp(block.timestamp + market.governanceDelay());
-        market.executeRiskParameter(StonkLend.RiskParameter.MaxLtvBps);
+        market.executeRiskParameter(StonkLend.RiskParameter.LiquidationThresholdBps);
         secondFeed.setPrice(int256(SECOND_MARKET_PRICE));
-        assertEq(market.maxLtvBps(), 4_000);
-        assertEq(secondMarket.maxLtvBps(), 5_000);
+        assertEq(market.liquidationThresholdBps(), 7_000);
+        assertEq(secondMarket.liquidationThresholdBps(), 6_500);
 
         feed.setPrice(int256(INITIAL_PRICE));
         market.setMarketState(StonkLend.MarketState.Active);
