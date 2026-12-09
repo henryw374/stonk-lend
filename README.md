@@ -77,6 +77,7 @@ script/
   Unstress.s.sol             restore the demo scenario
 scripts/
   fetch-coinbase-catalog.mjs live catalog fetch with JSON snapshot fallback
+  find-fork-whales.mjs   find seed whales and record a fixed fork block
   seed-fork-wallet.mjs       seed non-deployer wallets on a local fork
 config/
   base-b20-catalog.json      offline Base B20 and NAV-feed snapshot
@@ -137,7 +138,8 @@ For each code change, run the smallest checks that cover the affected layer:
 > against the local Anvil chain. It uses real Base USDC, real cataloged B20
 > contracts, and impersonated whales for test funding.
 
-The local workflow forks Base Mainnet at chain ID `31337`, deploys the
+The local workflow forks Base Mainnet at the catalog's recorded `forkBlock` and
+chain ID `31337`, deploys the
 catalog-backed contracts, seeds two non-deployer Anvil wallets with native
 USDC and selected B20 assets, writes `frontend/.env`, and starts Vite.
 
@@ -158,8 +160,21 @@ Wallets B and C are reserved for the Playwright flows. Wallets D and E are
 seeded with separate stock holdings (`AMZNc`/`MSFTc` and `AMZNc`/`METAc`) for
 manual testing without changing the markets used by the automated suite.
 
-The script uses the checked-in catalog snapshot when the Coinbase API is
-unavailable. Override `BASE_MAINNET_RPC_URL`, `FORK_RPC_URL`,
+Refresh the fixed fork point and discover holders for all cataloged assets with:
+
+```bash
+BASE_MAINNET_RPC_URL=... node scripts/find-fork-whales.mjs
+```
+
+This writes the latest Base block and usable whale addresses into
+`config/base-b20-catalog.json`. Run it deliberately when choosing a new local
+fork point; `run-local.sh` then uses that recorded block and does not repeat
+the slow discovery scan. The script accepts `SEED_STOCK_UNITS`,
+`WHALE_LOOKBACK_BLOCKS`, and `WHALE_LOG_RANGE` for discovery tuning. The
+wallet seeder still supports live discovery by omitting `DISCOVER_WHALES=0`.
+
+The local script uses the checked-in catalog snapshot when the Coinbase API is
+unavailable. Override `BASE_MAINNET_RPC_URL`, `BASE_FORK_BLOCK`, `FORK_RPC_URL`,
 `DEPLOYER_PRIVATE_KEY`, `GOVERNANCE_DELAY`, `SEED_WALLET_B` through
 `SEED_WALLET_E`, `SEED_SYMBOLS_B` through `SEED_SYMBOLS_E`, and the matching
 `SEED_USDC_UNITS_*` or `SEED_STOCK_UNITS_*` variables before running it. Press

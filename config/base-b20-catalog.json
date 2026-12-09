@@ -12,7 +12,7 @@
       "asset": "0xb200000000000000000000C2e324d24d7eEcd1fb",
       "oracle": "0x787f13dEa48Db0897CbCDD985de77809D837F988",
       "decimals": 8,
-      "whale": "0xF5FCB9CDAFcE67d50AfEf298F88E709d2B946BA6"
+      "whale": "0x278d858f05b94576c1e6f73285886876ff6ef8d2"
     },
     {
       "symbol": "AMZNc",
@@ -20,7 +20,7 @@
       "asset": "0xb200000000000000000000d9192b6B456483C2E8",
       "oracle": "0x06A8E4b3aBB3B7543d8396FB2B763d22820cB295",
       "decimals": 8,
-      "whale": ""
+      "whale": "0x532e0f46d1e528507fc9454d5847c231f23bddf6"
     },
     {
       "symbol": "ANTc",
@@ -28,7 +28,7 @@
       "asset": "0xb20000000000000000000016e38FD364d271Ba28",
       "oracle": "0xeEDc7412E991a3F2BD693eb2aC7fB0F27d4660dA",
       "decimals": 8,
-      "whale": ""
+      "whale": "0x29be31e7ef434a74d69da1cb6b51ad65c83e9a7b"
     },
     {
       "symbol": "COINc",
@@ -44,7 +44,7 @@
       "asset": "0xB20000000000000000000019f6E7C675b73C2e4D",
       "oracle": "0x0231cF2635D1E17bB5c2462cc7504Ba1fBd61f33",
       "decimals": 8,
-      "whale": ""
+      "whale": "0x294666ad6a415e8c33af801225c04079bb4f1133"
     },
     {
       "symbol": "GOOGLc",
@@ -60,7 +60,7 @@
       "asset": "0xB2000000000000000000004AFF16039bA04bdFBc",
       "oracle": "0xAB657C39bac0D5886250D70849e2E3E008F2EECB",
       "decimals": 8,
-      "whale": ""
+      "whale": "0x3d384288fa79b51de882b06b617ab7989ccad4f3"
     },
     {
       "symbol": "METAc",
@@ -68,7 +68,7 @@
       "asset": "0xb2000000000000000000008bC8786B856E61707C",
       "oracle": "0x6526aE6797A76123638b863AeE4dD27Ba4E4b27D",
       "decimals": 8,
-      "whale": ""
+      "whale": "0xeaf57753bc382e0324a1d43f72e7027705a2273e"
     },
     {
       "symbol": "MSFTc",
@@ -76,7 +76,7 @@
       "asset": "0xB200000000000000000000Ab99cFa739E253872B",
       "oracle": "0xeB10A6c9aa7E537aEd766C08c35Dae35B321b18c",
       "decimals": 8,
-      "whale": ""
+      "whale": "0x51c72848c68a965f66fa7a88855f9f7784502a7f"
     },
     {
       "symbol": "MSTRc",
@@ -84,7 +84,7 @@
       "asset": "0xb2000000000000000000004884b426556b92883d",
       "oracle": "0xB3cE282CD188b35DA0E38D8Bc7d58e33173D202a",
       "decimals": 8,
-      "whale": ""
+      "whale": "0x66dcd42e6314b287110922ae36cb2a8bdeecc153"
     },
     {
       "symbol": "NVDAc",
@@ -100,7 +100,7 @@
       "asset": "0xb200000000000000000000397293Cb8cda9a10c5",
       "oracle": "0x388b0dC46C0Fb05A74BeE0994fa5b02c6Fcca2eA",
       "decimals": 8,
-      "whale": ""
+      "whale": "0x2bf1502b2dc467edfe6fced21a3d39df4a184cac"
     },
     {
       "symbol": "SPCXc",
@@ -108,7 +108,7 @@
       "asset": "0xb2000000000000000000007b9fcbd005511aCBd5",
       "oracle": "0x6A634B235903C4ad6376892180d6fF8612e3Fa68",
       "decimals": 8,
-      "whale": ""
+      "whale": "0xaad3180588726cffe8e894f705b62a669dc66e14"
     },
     {
       "symbol": "TSLAc",
@@ -118,5 +118,8 @@
       "decimals": 8,
       "whale": "0x51C72848c68a965f66FA7a88855F9f7784502a7F"
     }
-  ]
+  ],
+  "forkBlock": 68187975,
+  "whaleMinUnits": "10",
+  "whaleLookbackBlocks": 20000
 }

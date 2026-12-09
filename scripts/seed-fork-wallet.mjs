@@ -15,6 +15,7 @@ const TARGET_WALLET = process.argv[2] || process.env.SEED_WALLET || "0xf39Fd6e51
 const SYMBOLS_ARG = process.argv[3] || process.env.SEED_SYMBOLS || "TSLAc,AAPLc,NVDAc";
 const USDC_AMOUNT = BigInt(process.env.SEED_USDC_UNITS || "50000") * 10n ** 6n;
 const STOCK_WHOLE_AMOUNT = BigInt(process.env.SEED_STOCK_UNITS || "25");
+const DISCOVER_WHALES = process.env.DISCOVER_WHALES !== "0";
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
 async function rpc(method, params = []) {
@@ -50,6 +51,7 @@ async function findWhale(token, preferredWhale, minAmount) {
       // fall through to log search
     }
   }
+  if (!DISCOVER_WHALES) return null;
   const latest = parseInt(await rpc("eth_blockNumber"), 16);
   const step = 2000;
   for (let end = latest; end > latest - 20000 && end > 0; end -= step) {

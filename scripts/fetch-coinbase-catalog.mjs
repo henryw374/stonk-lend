@@ -61,6 +61,12 @@ async function fetchAllStocks() {
 
 async function main() {
   try {
+    let existingCatalog = {};
+    try {
+      existingCatalog = JSON.parse(await fs.readFile(OUT_PATH, "utf8"));
+    } catch {
+      // The live response can create the first catalog snapshot.
+    }
     const [stocks, feedsResp] = await Promise.all([fetchAllStocks(), fetchJson(FEEDS_URL)]);
     const stockByAddr = new Map(stocks.map((t) => [t.contract_address.toLowerCase(), t]));
     const navFeeds = feedsResp.nav_feeds || [];
@@ -94,7 +100,10 @@ async function main() {
         asset: feed.contract_address,
         oracle: feed.nav_feed_address,
         decimals,
-        whale: KNOWN_WHALES[lower] || "",
+        whale:
+          KNOWN_WHALES[lower] ||
+          existingCatalog.entries?.find((entry) => entry.asset.toLowerCase() === lower)?.whale ||
+          "",
       });
     }
 
@@ -106,6 +115,9 @@ async function main() {
       source: STOCKS_URL,
       fetchedAt: new Date().toISOString(),
       entryCount: entries.length,
+      ...(existingCatalog.forkBlock ? { forkBlock: existingCatalog.forkBlock } : {}),
+      ...(existingCatalog.whaleMinUnits ? { whaleMinUnits: existingCatalog.whaleMinUnits } : {}),
+      ...(existingCatalog.whaleLookbackBlocks ? { whaleLookbackBlocks: existingCatalog.whaleLookbackBlocks } : {}),
       entries,
     };
 

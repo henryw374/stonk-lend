@@ -5,6 +5,14 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 BASE_MAINNET_RPC_URL="${BASE_MAINNET_RPC_URL:-https://mainnet.base.org}"
+CATALOG_PATH="${CATALOG_PATH:-config/base-b20-catalog.json}"
+BASE_FORK_BLOCK="${BASE_FORK_BLOCK:-}"
+if [[ -z "$BASE_FORK_BLOCK" ]]; then
+  BASE_FORK_BLOCK="$(CATALOG_PATH="$CATALOG_PATH" node -e 'const fs=require("fs"); const c=JSON.parse(fs.readFileSync(process.env.CATALOG_PATH, "utf8")); if (!c.forkBlock) process.exit(1); process.stdout.write(String(c.forkBlock));')" || {
+    echo "Catalog $CATALOG_PATH has no forkBlock. Run scripts/find-fork-whales.mjs first or set BASE_FORK_BLOCK." >&2
+    exit 1
+  }
+fi
 ANVIL_PORT="${ANVIL_PORT:-8545}"
 FORK_RPC_URL="${FORK_RPC_URL:-http://127.0.0.1:$ANVIL_PORT}"
 DEPLOYER_PRIVATE_KEY="${DEPLOYER_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80}"
@@ -50,6 +58,7 @@ if cast chain-id --rpc-url "$FORK_RPC_URL" >/dev/null 2>&1; then
 fi
 anvil \
   --fork-url "$BASE_MAINNET_RPC_URL" \
+  --fork-block-number "$BASE_FORK_BLOCK" \
   --port "$ANVIL_PORT" \
   --chain-id "$ANVIL_CHAIN_ID" \
   --disable-code-size-limit \
@@ -75,10 +84,11 @@ cast chain-id --rpc-url "$FORK_RPC_URL" >/dev/null || {
 }
 
 echo "Refreshing the Coinbase catalog snapshot..."
-node scripts/fetch-coinbase-catalog.mjs
+CATALOG_PATH="$CATALOG_PATH" node scripts/fetch-coinbase-catalog.mjs
 
 echo "Deploying registry, factory, and implementation..."
 GOVERNANCE_DELAY="$GOVERNANCE_DELAY" \
+  CATALOG_PATH="$CATALOG_PATH" \
   forge script script/DeployBaseFork.s.sol \
     --rpc-url "$FORK_RPC_URL" \
     --private-key "$DEPLOYER_PRIVATE_KEY" \
@@ -86,24 +96,28 @@ GOVERNANCE_DELAY="$GOVERNANCE_DELAY" \
 
 echo "Seeding wallet B with USDC and B20 assets..."
 RPC_URL="$FORK_RPC_URL" \
+  DISCOVER_WHALES=0 \
   SEED_USDC_UNITS="${SEED_USDC_UNITS_B:-50000}" \
   SEED_STOCK_UNITS="${SEED_STOCK_UNITS_B:-25}" \
   node scripts/seed-fork-wallet.mjs "$SEED_WALLET_B" "$SEED_SYMBOLS_B"
 
 echo "Seeding wallet C with USDC and B20 assets..."
 RPC_URL="$FORK_RPC_URL" \
+  DISCOVER_WHALES=0 \
   SEED_USDC_UNITS="${SEED_USDC_UNITS_C:-25000}" \
   SEED_STOCK_UNITS="${SEED_STOCK_UNITS_C:-10}" \
   node scripts/seed-fork-wallet.mjs "$SEED_WALLET_C" "$SEED_SYMBOLS_C"
 
 echo "Seeding wallet D with USDC and B20 assets..."
 RPC_URL="$FORK_RPC_URL" \
+  DISCOVER_WHALES=0 \
   SEED_USDC_UNITS="${SEED_USDC_UNITS_D:-25000}" \
   SEED_STOCK_UNITS="${SEED_STOCK_UNITS_D:-10}" \
   node scripts/seed-fork-wallet.mjs "$SEED_WALLET_D" "$SEED_SYMBOLS_D"
 
 echo "Seeding wallet E with USDC and B20 assets..."
 RPC_URL="$FORK_RPC_URL" \
+  DISCOVER_WHALES=0 \
   SEED_USDC_UNITS="${SEED_USDC_UNITS_E:-25000}" \
   SEED_STOCK_UNITS="${SEED_STOCK_UNITS_E:-10}" \
   node scripts/seed-fork-wallet.mjs "$SEED_WALLET_E" "$SEED_SYMBOLS_E"
