@@ -15,6 +15,7 @@ import { formatUnits, parseUnits, type Address } from "viem";
 import { appChain, config, isTestWalletMode, walletAddresses, walletNames } from "./walletConfig";
 import { assetDiscoveryRegistryAbi } from "./assetDiscoveryRegistryAbi";
 import { mockPriceFeedAbi, mockUsdcAbi, stonkLendAbi } from "./abi";
+import logoUrl from "../resources/logo.png";
 import "./style.css";
 
 type Market = { asset: Address; market: Address; oracle: Address; symbol: string; name: string; status: number };
@@ -981,14 +982,19 @@ function App() {
         <div className="brand">
           <span className="eyebrow">{appChain.name.toUpperCase()}</span>
           <div className="brand-title-row">
-            <h1>Stonk Lending</h1>
-            <span className="sub">USDC balance {isConnected ? <DisplayAmount value={usdcBalance} decimals={stablecoinDecimals} /> : "—"}</span>
+            <h1><img className="brand-logo" src={logoUrl} alt="Stonk Lending" /></h1>
           </div>
         </div>
-        <div className="topbar-status"><strong data-testid="wallet-status">{short(address)}</strong>{wrongNetwork && <button className="button" onClick={() => switchChain({ chainId: appChain.id })} disabled={switching}>Switch network</button>}{isConnected && <button className="button button-quiet" onClick={() => disconnect()}>Disconnect</button>}</div>
+        <div className="topbar-status">
+          <div className="wallet-status-details">
+            <div className="wallet-actions"><strong data-testid="wallet-status">{short(address)}</strong>{wrongNetwork && <button className="button" onClick={() => switchChain({ chainId: appChain.id })} disabled={switching}>Switch network</button>}{isConnected && <button className="button button-quiet" onClick={() => disconnect()}>Disconnect</button>}</div>
+            <span className="wallet-balance">USDC balance <strong>{isConnected ? <DisplayAmount value={usdcBalance} decimals={stablecoinDecimals} /> : "—"}</strong></span>
+          </div>
+        </div>
       </header>
-      {(isTestWalletMode || !isConnected) && <section className="panel wallet-panel">
-        <div className="section-heading"><div><span className="eyebrow">WALLET</span><h2>{isTestWalletMode ? "Test wallets" : "Connect a wallet"}</h2></div></div>
+      {(isTestWalletMode || !isConnected) && <section className={`panel wallet-panel ${isTestWalletMode ? "wallet-panel-test" : ""}`} aria-label={isTestWalletMode ? "Test-only wallet selector" : "Wallet connection"}>
+        <div className="section-heading"><div><span className="eyebrow">{isTestWalletMode ? "TEST-ONLY" : "WALLET"}</span><h2>{isTestWalletMode ? "Test wallets (local only)" : "Connect a wallet"}</h2></div></div>
+        {isTestWalletMode && <p className="test-wallet-notice"><strong>Test environment only.</strong> These wallets are for local Anvil testing and must never be used with production funds.</p>}
         <div className="row">
           {visibleConnectors.map((walletConnector, index) => {
             const connected = index === connectedTestWalletIndex;
