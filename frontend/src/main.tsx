@@ -1049,7 +1049,6 @@ function App() {
         </div>
       </section>}
       <section className="panel">
-        <div className="section-heading"><div><span className="eyebrow">MARKET</span><h2>Select a market</h2></div>        <span className="badge badge-neutral">{markets.length} markets</span></div>
         <div className="market-menu" ref={marketMenuRef}>
           <span className="eyebrow">MARKET</span>
           <button
