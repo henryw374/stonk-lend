@@ -23,6 +23,9 @@ type MarketQuote = {
   updatedAt: bigint;
   oracleDecimals: number;
   maxPriceAge: bigint;
+  annualInterestBps: bigint;
+  currentBorrowRateBps: bigint;
+  utilizationBps: bigint;
   state: number;
   reason: number;
   oracleHealthy: boolean;
@@ -99,6 +102,7 @@ const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const DEFAULT_LIQUIDATION_THRESHOLD_BPS = 6_500n;
 const DEFAULT_MAX_PRICE_AGE = 72n * 60n * 60n;
+const DEFAULT_ANNUAL_INTEREST_BPS = 500n;
 
 function short(address?: Address) {
   return address ? `${address.slice(0, 6)}…${address.slice(-4)}` : "Not connected";
@@ -330,14 +334,26 @@ function App() {
       ]);
       const [, answer, , updatedAt] = roundData as readonly [bigint, bigint, bigint, bigint, bigint];
       let maxPriceAge = DEFAULT_MAX_PRICE_AGE;
+      let annualInterestBps = DEFAULT_ANNUAL_INTEREST_BPS;
+      let currentBorrowRateBps = DEFAULT_ANNUAL_INTEREST_BPS;
+      let utilizationBps = 0n;
       let state = 0;
       let reason = 0;
       let oracleHealthy = true;
       let transfersLive = true;
       if (market.market !== ZERO_ADDRESS) {
-        [maxPriceAge, [state, reason, oracleHealthy, transfersLive]] = await Promise.all([
+        [
+          maxPriceAge,
+          [state, reason, oracleHealthy, transfersLive],
+          annualInterestBps,
+          currentBorrowRateBps,
+          utilizationBps,
+        ] = await Promise.all([
           publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "maxPriceAge" }) as Promise<bigint>,
           publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "getMarketStatus" }) as Promise<readonly [number, number, boolean, boolean]>,
+          publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "annualInterestBps" }) as Promise<bigint>,
+          publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "currentBorrowRateBps" }) as Promise<bigint>,
+          publicClient.readContract({ address: market.market, abi: stonkLendAbi, functionName: "utilizationBps" }) as Promise<bigint>,
         ]);
       }
       return [market.asset.toLowerCase(), {
@@ -345,6 +361,9 @@ function App() {
         updatedAt,
         oracleDecimals: Number(oracleDecimals),
         maxPriceAge,
+        annualInterestBps,
+        currentBorrowRateBps,
+        utilizationBps,
         state,
         reason,
         oracleHealthy,
@@ -1090,6 +1109,8 @@ function App() {
             ? <>
               <strong className="market-price"><DisplayAmount value={selectedQuote.price} decimals={selectedQuote.oracleDecimals} /> USD</strong>
               <span className={isQuoteStale(selectedQuote) ? "market-age-stale" : ""}>Price age {formatAge(quoteAgeSeconds(selectedQuote))} · threshold {formatAge(Number(selectedQuote.maxPriceAge))}</span>
+              <span>Base annual interest {formatDisplayAmount(selectedQuote.annualInterestBps, 2)}% · current borrow rate {formatDisplayAmount(selectedQuote.currentBorrowRateBps, 2)}%</span>
+              <span>Utilization {formatDisplayAmount(selectedQuote.utilizationBps, 2)}%</span>
               <span className={isMarketImpaired(selectedQuote) ? "market-status-impaired" : "market-status-healthy"}>{isMarketImpaired(selectedQuote) ? "Market impaired" : "Market active"}</span>
             </>
             : <span>Loading price and market status…</span>}

@@ -200,6 +200,57 @@ borrowable amount, health factor, liquidation price, market position,
 impairment, and recovery state. An unsafe position can be liquidated by a
 liquidator who repays its full accrued debt and receives all collateral.
 
+### Interest Accrual
+
+Use the local Anvil RPC to advance time, then query the borrower’s debt.
+
+1. Start the local fork with mock oracles:
+
+MOCK_ORACLES=1 ./scripts/run-local.sh
+
+2. Create a funded AAPL borrow through the UI:
+
+• Wallet B: deposit AAPL and borrow USDC.
+• Wallet C: supply USDC liquidity.
+
+3. Set variables:
+
+export RPC_URL=http://127.0.0.1:8545
+export MARKET="$(scripts/get-market-address.sh AAPL)"
+export BORROWER=0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+
+4. Check the current debt:
+
+cast call "$MARKET" \
+  "debtWithInterest(address)(uint256)" "$BORROWER" \
+  --rpc-url "$RPC_URL"
+
+cast call "$MARKET" \
+  "pendingInterest(address)(uint256)" "$BORROWER" \
+  --rpc-url "$RPC_URL"
+
+5. Advance one day:
+
+cast rpc --rpc-url "$RPC_URL" evm_increaseTime 86400
+cast rpc --rpc-url "$RPC_URL" evm_mine
+
+6. Query the debt again. debtWithInterest includes the newly accrued interest:
+
+cast call "$MARKET" \
+  "debtWithInterest(address)(uint256)" "$BORROWER" \
+  --rpc-url "$RPC_URL"
+
+For a longer simulation, advance time in increments shorter than 72 hours and refresh the mock oracle after each increment:
+
+for i in {1..30}; do
+  cast rpc --rpc-url "$RPC_URL" evm_increaseTime 86400
+  cast rpc --rpc-url "$RPC_URL" evm_mine
+  scripts/set-local-price.sh AAPL 250 >/dev/null
+done
+
+Do not advance more than 72 hours without refreshing the mock price, or the market will become impaired due to a stale oracle.
+
+
 
 ## Failure and recovery behavior
 
@@ -233,6 +284,8 @@ Use:
 
 scripts/set-local-price.sh AAPL 100
 
+At this point, you can drive liquidation from the ui, or...
+
 Check the position:
 
 RPC_URL=http://127.0.0.1:8545
@@ -250,6 +303,7 @@ cast call "$MARKET" \
   "healthFactor(address)(uint256)" "$BORROWER" \
   --rpc-url http://127.0.0.1:8545
 
+(if e.g. wallet B has borrowed...)
 BORROWER=0x70997970C51812dc3A010C7d01b50e0d17dc79C8  
 
 cast call "$MARKET" \
@@ -276,7 +330,8 @@ cast call "$MARKET" \
   "debtWithInterest(address)(uint256)" "$BORROWER" \
   --rpc-url "$RPC_URL"
 
-# Approve the returned debt amount to the market, then:
+### Approve the returned debt amount to the market, then:
+
 cast send "$MARKET" \
   "liquidate(address)" "$BORROWER" \
   --rpc-url "$RPC_URL" \
@@ -287,7 +342,7 @@ Do not advance time past the stale threshold or pause collateral transfers for
 this scenario; either condition impairs the market and blocks liquidation.
 
 
-## impaired market simulation
+## Impaired market simulation
 
   For the local Base fork, simulate a stale-oracle impairment like this:
 
