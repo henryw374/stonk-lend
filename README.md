@@ -200,33 +200,6 @@ borrowable amount, health factor, liquidation price, market position,
 impairment, and recovery state. An unsafe position can be liquidated by a
 liquidator who repays its full accrued debt and receives all collateral.
 
-## Stress scenario (mock deployment)
-
-`Stress.s.sol` and `Unstress.s.sol` target the mock `Deploy.s.sol` deployment,
-not the real Base B20 contracts in the fork workflow. Run them against the
-mock chain using the printed mAAPL feed and token addresses:
-
-```bash
-export MOCK_RPC_URL=...
-export PRIVATE_KEY=...
-export FEED=0x...
-export STOCK=0x...
-
-forge script script/Stress.s.sol \
-  --rpc-url "$MOCK_RPC_URL" \
-  --private-key "$PRIVATE_KEY" \
-  --broadcast
-
-forge script script/Unstress.s.sol \
-  --rpc-url "$MOCK_RPC_URL" \
-  --private-key "$PRIVATE_KEY" \
-  --broadcast
-```
-
-`Stress.s.sol` changes the mAAPL price from $250 to $175 and pauses transfers.
-Repayment remains available, while deposit, borrow, withdrawal, and
-liquidation are blocked as appropriate. `Unstress.s.sol` restores the price and
-unpauses the token.
 
 ## Failure and recovery behavior
 

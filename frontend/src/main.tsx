@@ -11,7 +11,7 @@ import {
   useWriteContract,
   WagmiProvider,
 } from "wagmi";
-import { formatUnits, getAddress, parseUnits, type Address } from "viem";
+import { formatUnits, parseUnits, type Address } from "viem";
 import { appChain, config, isTestWalletMode, walletAddresses, walletNames } from "./walletConfig";
 import { assetDiscoveryRegistryAbi } from "./assetDiscoveryRegistryAbi";
 import { mockPriceFeedAbi, mockUsdcAbi, stonkLendAbi } from "./abi";
@@ -41,6 +41,11 @@ type MarketSummary = {
   assetDecimals: number;
   pendingBorrow: bigint;
   unfundedCollateral: bigint;
+};
+type LiquidatablePosition = {
+  borrower: Address;
+  collateral: bigint;
+  debt: bigint;
 };
 
 function ceilDiv(numerator: bigint, denominator: bigint) {
@@ -123,6 +128,8 @@ function App() {
   const { writeContractAsync } = useWriteContract();
   const [markets, setMarkets] = useState<Market[]>([]);
   const [marketQuotes, setMarketQuotes] = useState<Record<string, MarketQuote>>({});
+  const [liquidatablePositions, setLiquidatablePositions] = useState<LiquidatablePosition[]>();
+  const [pendingLiquidations, setPendingLiquidations] = useState<Record<string, boolean>>({});
   const [now, setNow] = useState(() => Date.now());
   const [marketSummaries, setMarketSummaries] = useState<Record<string, MarketSummary>>({});
   const [selectedMarket, setSelectedMarket] = useState<Market>();
@@ -147,7 +154,6 @@ function App() {
   const [withdrawCollateralAmount, setWithdrawCollateralAmount] = useState("");
   const [withdrawMaxSafeSelected, setWithdrawMaxSafeSelected] = useState(false);
   const [withdrawLiquidityAmount, setWithdrawLiquidityAmount] = useState("");
-  const [liquidationBorrower, setLiquidationBorrower] = useState("");
   const [notice, setNotice] = useState("Select a wallet and market.");
   const [transactionNotice, setTransactionNotice] = useState<TransactionNotice>();
   const [transactionNoticePaused, setTransactionNoticePaused] = useState(false);
@@ -168,7 +174,6 @@ function App() {
     setWithdrawCollateralAmount("0");
     setWithdrawMaxSafeSelected(false);
     setWithdrawLiquidityAmount("0");
-    setLiquidationBorrower("");
   };
   const showTransactionNotice = (kind: TransactionNotice["kind"], message: string) => {
     setTransactionNoticePaused(false);
@@ -354,6 +359,46 @@ function App() {
       cancelled = true;
     };
   }, [markets, publicClient, summaryRefreshKey]);
+
+  useEffect(() => {
+    if (!publicClient || !selectedMarket || selectedMarket.market === ZERO_ADDRESS) {
+      setLiquidatablePositions([]);
+      return;
+    }
+    let cancelled = false;
+    setLiquidatablePositions(undefined);
+    void publicClient.readContract({
+      address: selectedMarket.market,
+      abi: stonkLendAbi,
+      functionName: "getBorrowers",
+    }).then(async (borrowers) => {
+      const positions = await Promise.all((borrowers as readonly Address[]).map(async (borrower) => ({
+        borrower,
+        position: await publicClient.readContract({
+          address: selectedMarket.market,
+          abi: stonkLendAbi,
+          functionName: "getMarketPosition",
+          args: [borrower],
+        }) as readonly bigint[],
+      })));
+      if (cancelled) return;
+      setLiquidatablePositions(positions
+        .filter(({ position }) => position[4] > 0n && position[0] > 0n && position[5] < 1_000_000_000_000_000_000n)
+        .map(({ borrower, position }) => ({
+          borrower,
+          collateral: position[0],
+          debt: position[4],
+        })));
+    }).catch((error) => {
+      if (!cancelled) {
+        setLiquidatablePositions([]);
+        setNotice(error instanceof Error ? error.message : String(error));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [publicClient, selectedMarket, summaryRefreshKey]);
 
   useEffect(() => {
     void reload().catch((error) => setNotice(error instanceof Error ? error.message : String(error)));
@@ -711,28 +756,30 @@ function App() {
     }));
   };
 
-  const liquidatePosition = () => {
+  const liquidatePosition = (borrower: Address) => {
     if (!selectedMarket || !selectedStablecoin || !hasAttachedMarket) return;
-    let borrower: Address;
-    try {
-      borrower = getAddress(liquidationBorrower.trim());
-    } catch {
-      setNotice("Liquidate position failed: enter a valid borrower address.");
-      return;
-    }
+    const key = borrower.toLowerCase();
+    if (pendingLiquidations[key]) return;
+    setPendingLiquidations((current) => ({ ...current, [key]: true }));
     void approveAndWrite(
       "Liquidate position",
       selectedStablecoin,
       selectedMarket.market,
       MAX_UINT256,
       async () => writeContractAsync({
-        address: selectedMarket.market,
-        abi: stonkLendAbi,
-        functionName: "liquidate",
-        args: [borrower],
-        gas: 1_000_000n,
-      }),
-    );
+          address: selectedMarket.market,
+          abi: stonkLendAbi,
+          functionName: "liquidate",
+          args: [borrower],
+          gas: 1_000_000n,
+        }),
+    ).finally(() => {
+      setPendingLiquidations((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+    });
   };
 
   const wrongNetwork = isConnected && chainId !== appChain.id;
@@ -753,6 +800,7 @@ function App() {
   const positionMessage = notice === "Select a wallet and market." ? positionStatus : notice;
   const selectedSummary = selectedMarket ? summaryFor(selectedMarket) : undefined;
   const selectedQuote = selectedMarket ? marketQuotes[selectedMarket.asset.toLowerCase()] : undefined;
+  const hasLiquidatablePositions = (liquidatablePositions?.length ?? 0) > 0;
   const quoteAgeSeconds = (quote: MarketQuote) => Math.max(0, Math.floor(now / 1000) - Number(quote.updatedAt));
   const isQuoteStale = (quote: MarketQuote) => BigInt(quoteAgeSeconds(quote)) > quote.maxPriceAge;
   const isMarketImpaired = (quote: MarketQuote) => quote.state !== 0 || quote.reason !== 0 || !quote.oracleHealthy || !quote.transfersLive || isQuoteStale(quote);
@@ -1045,6 +1093,7 @@ function App() {
               <span className={isMarketImpaired(selectedQuote) ? "market-status-impaired" : "market-status-healthy"}>{isMarketImpaired(selectedQuote) ? "Market impaired" : "Market active"}</span>
             </>
             : <span>Loading price and market status…</span>}
+          {hasLiquidatablePositions && <p className="market-liquidation-alert" role="alert"><strong>Liquidateable positions are available in this market.</strong></p>}
         </div>}
       </section>
       {selectedMarket ? <div className="dashboard-grid">
@@ -1102,20 +1151,41 @@ function App() {
           <p>Available to withdraw: {availableLiquidityWithdrawal === undefined ? "—" : <DisplayAmount value={lenderAvailable} decimals={stablecoinDecimals} />} USDC</p>
           <p>Unfunded collateral: {selectedSummary === undefined ? "—" : <DisplayAmount value={selectedSummary.unfundedCollateral} decimals={assetDecimals} />} {selectedMarket?.symbol ?? ""}</p>
         </section>}
-        {viewMode === "lender" && <section className="panel">
+        {viewMode === "lender" && hasLiquidatablePositions && <section className="panel">
           <div className="section-heading"><div><span className="eyebrow">LIQUIDATOR</span><h2>Liquidate unsafe position</h2></div></div>
           <p className="sub">Repay the borrower’s full debt in USDC and receive all of their collateral. The position must be below the liquidation threshold.</p>
-          <label>Borrower address
-            <input aria-label="Borrower address" type="text" placeholder="0x…" value={liquidationBorrower} onChange={(event) => setLiquidationBorrower(event.target.value)} />
-          </label>
-          <button className="button button-primary" disabled={!isConnected || wrongNetwork || busy || !hasAttachedMarket || !selectedStablecoin || !liquidationBorrower.trim()} onClick={liquidatePosition}>Liquidate position</button>
+          <div className="liquidatable-list">
+            {liquidatablePositions?.map(({ borrower, collateral, debt }) => {
+              const borrowerKey = borrower.toLowerCase();
+              const pending = Boolean(pendingLiquidations[borrowerKey]);
+              return <div className="liquidatable-row" key={borrower}>
+                <div className="liquidatable-borrower">
+                  <strong>Borrower</strong>
+                  <code title={borrower}>{`${borrower.slice(0, 6)}…${borrower.slice(-4)}`}</code>
+                </div>
+                <div><span>Collateral</span><strong><DisplayAmount value={collateral} decimals={assetDecimals} /> {selectedMarket.symbol}</strong></div>
+                <div><span>Accrued debt</span><strong><DisplayAmount value={debt} decimals={stablecoinDecimals} /> USDC</strong></div>
+                <button
+                  className="button button-primary"
+                  disabled={!isConnected || wrongNetwork || busy || pending || !hasAttachedMarket || !selectedStablecoin}
+                  onClick={() => liquidatePosition(borrower)}
+                >
+                  {pending ? "Liquidating…" : "Liquidate"}
+                </button>
+              </div>;
+            })}
+          </div>
         </section>}
         {viewMode === "borrower" && <section className="panel">
           <div className="section-heading"><div><span className="eyebrow">POSITION</span><h2>Current account</h2></div></div>
           <p>Wallet collateral: <DisplayAmount value={walletCollateralBalance} decimals={assetDecimals} /></p>
           <p>Deposited collateral: {position ? <DisplayAmount value={position[0]} decimals={assetDecimals} /> : "—"}</p>
           <p>Current LTV: {position ? `${formatDisplayAmount(currentLtvBps, 2)}%` : "—"} <span className="position-reference">(effective borrow LTV: {effectiveBorrowLtvBps === undefined ? "—" : `${formatDisplayAmount(effectiveBorrowLtvBps, 2)}%`})</span></p>
-          {position && effectiveBorrowLtvBps !== undefined && currentLtvBps > effectiveBorrowLtvBps && <p className="capacity-limited" role="alert">Warning: current LTV exceeds your effective borrow LTV. Repay debt or reduce your safety margin before borrowing more.</p>}
+          {position && effectiveBorrowLtvBps !== undefined && liquidationThresholdBps !== undefined && currentLtvBps > effectiveBorrowLtvBps && <p className="capacity-limited" role="alert">
+            {currentLtvBps > liquidationThresholdBps
+              ? "Warning: current LTV exceeds the maximum LTV. This position is open to liquidation."
+              : "Warning: current LTV exceeds your effective borrow LTV. Repay debt or reduce your safety margin before borrowing more."}
+          </p>}
           {!isFirstBorrow && <label>Safety margin (%)
             <input aria-label="Safety margin" type="number" min="0" step="0.01" value={safetyMarginInput} className={safetyMarginInvalid ? "input-invalid" : ""} aria-invalid={safetyMarginInvalid} onChange={(event) => setSafetyMarginInput(event.target.value)} />
             <span className={`input-hint ${safetyMarginInvalid ? "capacity-limited" : ""}`}>{safetyMarginHint}</span>

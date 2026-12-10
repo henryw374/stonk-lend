@@ -70,6 +70,12 @@ button { cursor: pointer; }
 .catalog-row .button:disabled { cursor: not-allowed; opacity: .58; }
 .catalog-row.market-selected { margin: 0 -8px; padding-right: 8px; padding-left: 8px; border-radius: 8px; background: #f1f8e9; }
 .catalog-row.market-selected strong::before { content: "●"; margin-right: 7px; color: #78a746; font-size: .7em; vertical-align: .12em; }
+.liquidatable-list { display: grid; gap: 10px; }
+.liquidatable-row { display: grid; grid-template-columns: minmax(210px, 1.5fr) repeat(2, minmax(120px, 1fr)) auto; align-items: center; gap: 14px; padding: 13px; border: 1px solid #e1e8df; border-radius: 9px; background: #f7f9f6; }
+.liquidatable-row > div { display: grid; gap: 4px; min-width: 0; }
+.liquidatable-row > div > span, .liquidatable-borrower strong { color: #68766d; font-size: .78rem; }
+.liquidatable-row code { overflow-wrap: anywhere; }
+.liquidatable-row .button { white-space: nowrap; }
 .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 h2, h3 { margin: 2px 0 0; letter-spacing: -.025em; }
 h2 { font-size: 1.25rem; }
@@ -79,7 +85,7 @@ h3 { font-size: 1rem; }
 .borrow-capacity { margin: 10px 0 0; }
 .action-capacity { margin: 10px 0 0; }
 .supply-capacity { margin: 10px 0 0; }
-.capacity-limited { color: #9a6a13; font-weight: 650; }
+.capacity-limited { color: #b42318; font-weight: 650; }
 .notice-stack { position: fixed; z-index: 20; top: 18px; right: 18px; display: grid; width: min(440px, calc(100vw - 36px)); gap: 10px; pointer-events: none; }
 .notice-toast { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; overflow: hidden; border-radius: 11px; box-shadow: 0 14px 36px rgba(27, 55, 39, .16); pointer-events: auto; animation: notice-in .2s ease-out; }
 .notice-toast[hidden] { display: none; }
@@ -154,6 +160,9 @@ code { font-size: .85em; }
   .catalog-row .catalog-balance { grid-column: 1; text-align: left; }
   .catalog-row .button { grid-column: 2; grid-row: 1 / span 2; }
   .position-summary-grid { grid-template-columns: 1fr; }
+  .liquidatable-row { grid-template-columns: 1fr auto; }
+  .liquidatable-row > div { grid-column: 1; }
+  .liquidatable-row .button { grid-column: 2; grid-row: 1 / span 3; }
 }
  .market-menu {
   position: relative;
@@ -249,6 +258,10 @@ code { font-size: .85em; }
 .market-data-stale {
   border-color: #e5b8b1;
   background: #fff7f5;
+}
+.market-liquidation-alert {
+  margin: 8px 0 0;
+  color: #a63d31;
 }
 .market-age-stale, .market-status-impaired {
   color: #a63d31 !important;
