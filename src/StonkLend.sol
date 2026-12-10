@@ -49,13 +49,8 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     uint8 public oracleDecimals;
     uint256 public maxPriceAge;
 
-    // Retains the former risk-limit slot for proxy storage compatibility.
-    uint256 private __legacyRiskLimitSlot;
     uint256 public liquidationThresholdBps;
     uint256 public annualInterestBps;
-    // Retain reserved legacy slots so existing UUPS proxies keep their layout.
-    uint256 private __legacyRiskParameter4Slot;
-    uint256 private __legacyRiskParameter5Slot;
     address public riskGovernance;
     uint256 public governanceDelay;
     address public assetDiscoveryRegistry;
@@ -71,8 +66,6 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
         LiquidationThresholdBps,
         AnnualInterestBps,
         MaxPriceAge,
-        ReservedRiskParameter4,
-        ReservedRiskParameter5,
         Oracle
     }
 
@@ -114,10 +107,6 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
     uint256 private pendingBorrowHead;
     uint256 public totalPendingBorrow;
 
-    // Retain reserved legacy mapping slots so existing UUPS proxies keep their layout.
-    mapping(uint256 => bytes32) private __legacyLiquidationSlot;
-    mapping(address => uint256) private __legacyActiveLiquidationSlot;
-    uint256 private __legacyNextLiquidationSlot;
     mapping(address => uint256) public balanceOf;
     uint256 public totalShares;
     uint256 public totalPrincipal;
@@ -392,11 +381,6 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
             annualInterestBps = change.value;
         } else if (parameter == RiskParameter.MaxPriceAge) {
             maxPriceAge = change.value;
-        } else if (
-            parameter == RiskParameter.ReservedRiskParameter4
-                || parameter == RiskParameter.ReservedRiskParameter5
-        ) {
-            revert InvalidMarketParameters();
         } else {
             oracle = AggregatorV3Interface(change.targetOracle);
             oracleDecimals = oracle.decimals();
@@ -414,11 +398,6 @@ contract StonkLend is Initializable, Ownable, ReentrancyGuard, UUPSUpgradeable {
             if (value > 5_000) revert InvalidMarketParameters();
         } else if (parameter == RiskParameter.MaxPriceAge) {
             if (value < 60 || value > 7 days) revert InvalidMarketParameters();
-        } else if (
-            parameter == RiskParameter.ReservedRiskParameter4
-                || parameter == RiskParameter.ReservedRiskParameter5
-        ) {
-            revert InvalidMarketParameters();
         } else {
             if (targetOracle == address(0) || targetOracle.code.length == 0) revert InvalidMarketParameters();
             try AggregatorV3Interface(targetOracle).decimals() returns (uint8 decimals) {

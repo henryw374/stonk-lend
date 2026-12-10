@@ -1,5 +1,7 @@
 # Contributing
 
+do not be concerned with preserving proxy storage compatibility - for now
+
 ## Change and validation workflow
 
 Business requirements that change protocol behavior or user experience must be
