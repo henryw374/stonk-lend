@@ -52,7 +52,6 @@ contract DeployBaseSepolia is Script {
 
         StonkLend lend = StonkLend(registry.activateMarket(address(stock)));
         StonkLend secondLend = StonkLend(registry.activateMarket(address(secondStock)));
-        _seedDemo(address(usdc), address(lend), address(secondLend), address(stock), address(secondStock));
         _seedConfiguredWallets(address(usdc), address(stock), address(secondStock));
 
         stock.transferOwnership(address(faucet));
@@ -74,18 +73,6 @@ contract DeployBaseSepolia is Script {
         console.log("StonkLend factory:", address(factory));
         console.log("AssetDiscoveryRegistry:", address(registry));
         console.log("Deployer / risk governance:", msg.sender);
-    }
-
-    function _seedDemo(address usdc, address lend, address secondLend, address stock, address secondStock)
-        internal
-    {
-        MockUSDC(usdc).mint(msg.sender, 200_000e6);
-        MockUSDC(usdc).approve(lend, 100_000e6);
-        StonkLend(lend).fundMarket(100_000e6);
-        MockUSDC(usdc).approve(secondLend, 100_000e6);
-        StonkLend(secondLend).fundMarket(100_000e6);
-        MockStockToken(stock).mint(msg.sender, 10_000 ether);
-        MockStockToken(secondStock).mint(msg.sender, 10_000 ether);
     }
 
     function _seedConfiguredWallets(address usdc, address stock, address secondStock) internal {

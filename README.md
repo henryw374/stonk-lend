@@ -205,11 +205,6 @@ For a faucet-only local deployment with no seeded test wallets, run:
 
 This uses injected MetaMask wallets and displays the mock-token faucet widget.
 
-For a production build:
-
-```bash
-npm run build
-```
 
 When Solidity ABIs change, rebuild and regenerate the frontend ABI files:
 
@@ -433,17 +428,41 @@ forge script script/DeployBaseSepolia.s.sol \
   --broadcast --verify \
   --etherscan-api-key "$BASESCAN_API_KEY"
 
+  forge script script/DeployBaseSepolia.s.sol \
+  --rpc-url "$BASE_SEPOLIA_RPC_URL" \
+  --private-key "$PRIVATE_KEY" \
+  --broadcast --slow --verify --start-fresh \
+  --etherscan-api-key "$BASESCAN_API_KEY"
+
 ## Run the frontend locally against Base Sepolia
 
 After the deployment above, `frontend/.env` contains the registry and faucet
 addresses. Start Vite locally:
 
 ```bash
-cd frontend
-npm run dev -- --host 127.0.0.1
+cd frontend && npm run dev -- --host 127.0.0.1
 ```
 
 Connect MetaMask to Base Sepolia (chain ID `84532`). The app uses the injected
 wallet, not wallets B–E or any other test-wallet selector. The deployment does
 not set `VITE_TEST_DRIVE=1`. After connecting, use the **Base Sepolia Faucet**
 widget to claim mock USDC, mAAPL, and mTSLA.
+
+## Deploy frontend pointed to Sepolia
+
+For a production build:
+
+```bash
+npm run build
+```
+
+To build the frontend for GitHub Pages, run this from `frontend/`:
+
+```bash
+npm run build:pages
+```
+
+This writes the complete static site (`index.html`, JavaScript, CSS, images,
+and other assets) to the top-level `docs/site/` directory. The generated
+assets use relative paths so the site works when served from the repository’s
+GitHub Pages path.

@@ -18,6 +18,7 @@
     "private": true,
     "scripts": {
         "build": "tsc --noEmit && vite build",
+        "build:pages": "tsc --noEmit && node scripts/build-pages.mjs",
         "dev": "vite",
         "preview": "vite preview",
         "test:e2e": "playwright test",
