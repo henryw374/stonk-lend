@@ -70,12 +70,15 @@ src/
   AssetDiscoveryRegistry.sol catalog, eligibility, and activation
 script/
   Deploy.s.sol               mock Base Sepolia deployment
+  DeployBaseSepolia.s.sol    Base Sepolia mock deployment with faucet
   DeployBaseFork.s.sol       local Base Mainnet fork deployment
   Stress.s.sol               price-gap and collateral-pause scenario
   Unstress.s.sol             restore the demo scenario
 scripts/
   fetch-coinbase-catalog.mjs live catalog fetch with JSON snapshot fallback
   find-fork-whales.mjs   find seed whales and record a fixed fork block
+  run-mock-faucet-local.sh local Anvil deployment with MetaMask and faucet
+  run-mock-local.sh      local Anvil deployment with mock stocks and feeds
   seed-fork-wallet.mjs       seed non-deployer wallets on a local fork
 config/
   base-b20-catalog.json      offline Base B20 and NAV-feed snapshot
@@ -166,6 +169,41 @@ not be used as a borrower or liquidity provider.
 Base Sepolia remains available through the mock `Deploy.s.sol` path. Its
 frontend can still be run separately with `cd frontend && npm run dev`.
 
+For a public Base Sepolia mock deployment with a wallet faucet, use:
+
+```bash
+export BASE_SEPOLIA_RPC_URL=...
+export PRIVATE_KEY=...
+forge script script/DeployBaseSepolia.s.sol \
+  --rpc-url "$BASE_SEPOLIA_RPC_URL" \
+  --private-key "$PRIVATE_KEY" \
+  --broadcast --verify \
+  --etherscan-api-key "$BASESCAN_API_KEY"
+```
+
+The script writes `frontend/.env` without `VITE_TEST_DRIVE`. The frontend
+therefore uses MetaMask and shows a faucet widget configured by
+`VITE_MOCK_FAUCET_ADDRESS`.
+
+For a fully local mock deployment, run:
+
+```bash
+./scripts/run-mock-local.sh
+```
+
+This starts an unforked Anvil chain, deploys mAAPL/mTSLA with mutable mock
+price feeds and mock USDC, seeds wallets B through E, writes `frontend/.env`, and
+starts Vite. Connect MetaMask to chain ID `31337`; press Ctrl-C to stop both
+processes.
+
+For a faucet-only local deployment with no seeded test wallets, run:
+
+```bash
+./scripts/run-mock-faucet-local.sh
+```
+
+This uses injected MetaMask wallets and displays the mock-token faucet widget.
+
 For a production build:
 
 ```bash
@@ -252,7 +290,7 @@ Do not advance more than 72 hours without refreshing the mock price, or the mark
 
 
 
-## Failure and recovery behavior
+### Failure and recovery behavior
 
 - **Impaired market:** stale or invalid oracle data, unavailable oracle data,
   or paused collateral transfers impair only the affected market.
@@ -267,7 +305,7 @@ Do not advance more than 72 hours without refreshing the mock price, or the mark
 - **Market isolation:** one market's risk, bad debt, recovery, or liquidity
   never changes another market's position.
 
-## Unsafe position simulation
+### Unsafe position simulation
 
 1. Ensure the market has USDC liquidity so the borrower receives actual debt rather than a pending borrow.
 2. Deposit stock collateral and borrow near the effective borrow LTV. Defaults are:
@@ -330,7 +368,7 @@ cast call "$MARKET" \
   "debtWithInterest(address)(uint256)" "$BORROWER" \
   --rpc-url "$RPC_URL"
 
-### Approve the returned debt amount to the market, then:
+#### Approve the returned debt amount to the market, then:
 
 cast send "$MARKET" \
   "liquidate(address)" "$BORROWER" \
@@ -342,7 +380,7 @@ Do not advance time past the stale threshold or pause collateral transfers for
 this scenario; either condition impairs the market and blocks liquidation.
 
 
-## Impaired market simulation
+### Impaired market simulation
 
   For the local Base fork, simulate a stale-oracle impairment like this:
 
@@ -383,3 +421,12 @@ cast send "$MARKET" "recoverMarket()" \
 
 For collateral-transfer impairment instead, pause the mock stock token, then call refreshMarketState(); the reason will be CollateralTransfersPaused.
 
+# Deployment to Base Sepolia
+
+export SEPOLIA_RPC_URL=...
+export PRIVATE_KEY=...
+forge script script/Deploy.s.sol \
+  --rpc-url "$SEPOLIA_RPC_URL" \
+  --private-key "$PRIVATE_KEY" \
+  --broadcast --verify \
+  --etherscan-api-key "$BASESCAN_API_KEY"

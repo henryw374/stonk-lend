@@ -15,6 +15,7 @@ import { formatUnits, parseUnits, type Address } from "viem";
 import { appChain, config, isTestWalletMode, walletAddresses, walletNames } from "./walletConfig";
 import { assetDiscoveryRegistryAbi } from "./assetDiscoveryRegistryAbi";
 import { mockPriceFeedAbi, mockUsdcAbi, stonkLendAbi } from "./abi";
+import { mockFaucetAbi } from "./mockFaucetAbi";
 import logoUrl from "../resources/logo.png";
 import "./style.css";
 
@@ -98,6 +99,7 @@ type TransactionNotice = {
   message: string;
 };
 const registryAddress = import.meta.env.VITE_ASSET_DISCOVERY_REGISTRY_ADDRESS as Address | undefined;
+const faucetAddress = import.meta.env.VITE_MOCK_FAUCET_ADDRESS as Address | undefined;
 const queryClient = new QueryClient();
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
 const MAX_UINT256 = (1n << 256n) - 1n;
@@ -611,6 +613,39 @@ function App() {
     }
   };
 
+  const claimMockTokens = async () => {
+    if (!faucetAddress || !address || !publicClient) {
+      setNotice("Connect a wallet before claiming test tokens.");
+      return;
+    }
+    if (chainId !== appChain.id) {
+      setNotice(`Switch to ${appChain.name} before claiming test tokens.`);
+      return;
+    }
+    setBusy(true);
+    try {
+      setNotice("Claiming test tokens…");
+      const hash = await writeContractAsync({
+        address: faucetAddress,
+        abi: mockFaucetAbi,
+        functionName: "claim",
+      });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      if (receipt.status !== "success") throw new Error("Faucet transaction reverted.");
+      setNotice("Test tokens claimed.");
+      showTransactionNotice("success", "Test tokens claimed.");
+      await refreshCatalog();
+      setSummaryRefreshKey((key) => key + 1);
+      await reload();
+    } catch (error) {
+      const message = `Test token claim failed: ${error instanceof Error ? error.message : String(error)}`;
+      setNotice(message);
+      showTransactionNotice("error", message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const firstBorrowWithSafetyMargin = async (marginBps: bigint) => {
     if (!selectedMarket || !registryAddress || !depositValue || !publicClient || !address) return;
     setBusy(true);
@@ -1010,6 +1045,13 @@ function App() {
           })}
         </div>
       </section>}
+      {faucetAddress && <section className="panel faucet-panel" aria-label="Base Sepolia testnet faucet">
+        <div className="section-heading"><div><span className="eyebrow">BASE SEPOLIA FAUCET</span><h2>Get test tokens</h2></div></div>
+        <p>Claim 25,000 mock USDC, 100 mAAPL, and 100 mTSLA once per hour. These tokens have no real-world value.</p>
+        <button className="button button-primary" type="button" onClick={() => void claimMockTokens()} disabled={busy || !isConnected || wrongNetwork}>
+          {!isConnected ? "Connect wallet to claim" : wrongNetwork ? "Switch to Base Sepolia" : "Claim test tokens"}
+        </button>
+      </section>}
       {(borrowerMarkets.length > 0 || lenderMarkets.length > 0) && <section className="panel position-summary" aria-label="Overall position summary">
         <div className="section-heading"><div><span className="eyebrow">YOUR POSITION</span><h2>Across all markets</h2></div></div>
         <div className="position-summary-grid">
@@ -1224,6 +1266,10 @@ function App() {
           <p data-testid="transaction-status" role="status">{positionMessage}</p>
         </section>}
       </div> : null}
+      <footer className="app-footer">
+        <span>© WiddIndustries Ltd 2026</span>
+        <a href="https://github.com/henryw374/stonk-lend" target="_blank" rel="noreferrer">View source on GitHub</a>
+      </footer>
     </main>
   );
 }

@@ -9,6 +9,8 @@ body { margin: 0; min-width: 320px; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 .app-shell { width: min(1440px, calc(100% - 32px)); margin: 0 auto; padding: 24px 0 64px; }
+.app-footer { display: flex; justify-content: center; gap: 12px; margin-top: 32px; color: #657369; font-size: .78rem; text-align: center; }
+.app-footer a { color: #476d48; }
 .topbar, .context-bar { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
 .topbar { padding: 14px 0 28px; border-bottom: 1px solid #dfe6dc; }
 .brand-title-row { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
@@ -151,6 +153,7 @@ code { font-size: .85em; }
 }
 @media (max-width: 620px) {
   .app-shell { width: min(100% - 20px, 1440px); padding-top: 10px; }
+  .app-footer { align-items: center; flex-direction: column; }
   .topbar-status, .role-switcher { width: 100%; }
   .status-item { flex: 1; min-width: 0; }
   .role-button { flex: 1; }
