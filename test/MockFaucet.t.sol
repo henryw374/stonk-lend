@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import {MockFaucet} from "../src/MockFaucet.sol";
-import {MockStockToken} from "./MockStockToken.sol";
-import {MockUSDC} from "./MockUSDC.sol";
+import {MockFaucet} from "../src/sepolia/MockFaucet.sol";
+import {MockStockToken} from "../src/sepolia/MockStockToken.sol";
+import {MockUSDC} from "../src/sepolia/MockUSDC.sol";
 import {Test} from "forge-std/Test.sol";
 
 contract MockFaucetTest is Test {

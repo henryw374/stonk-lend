@@ -3,12 +3,12 @@ pragma solidity ^0.8.20;
 
 import {Script, console} from "forge-std/Script.sol";
 import {AssetDiscoveryRegistry} from "../src/AssetDiscoveryRegistry.sol";
-import {MockFaucet} from "../src/MockFaucet.sol";
+import {MockFaucet} from "../src/sepolia/MockFaucet.sol";
 import {StonkLend} from "../src/StonkLend.sol";
 import {StonkLendFactory} from "../src/StonkLendFactory.sol";
-import {MockPriceFeed} from "../test/MockPriceFeed.sol";
-import {MockStockToken} from "../test/MockStockToken.sol";
-import {MockUSDC} from "../test/MockUSDC.sol";
+import {MockPriceFeed} from "../src/sepolia/MockPriceFeed.sol";
+import {MockStockToken} from "../src/sepolia/MockStockToken.sol";
+import {MockUSDC} from "../src/sepolia/MockUSDC.sol";
 
 /// @notice Deploy the isolated mock markets and public faucet to Base Sepolia.
 /// Run with:

@@ -68,6 +68,7 @@ src/
   StonkLend.sol              UUPS market implementation
   StonkLendFactory.sol       CREATE2 proxy factory and address lookup
   AssetDiscoveryRegistry.sol catalog, eligibility, and activation
+  sepolia/                   mock tokens and price feeds for test deployments
 script/
   Deploy.s.sol               mock Base Sepolia deployment
   DeployBaseSepolia.s.sol    Base Sepolia mock deployment with faucet
@@ -423,10 +424,26 @@ For collateral-transfer impairment instead, pause the mock stock token, then cal
 
 # Deployment to Base Sepolia
 
-export SEPOLIA_RPC_URL=...
-export PRIVATE_KEY=...
-forge script script/Deploy.s.sol \
-  --rpc-url "$SEPOLIA_RPC_URL" \
+export BASE_SEPOLIA_RPC_URL=https://sepolia.base.org
+export 
+
+forge script script/DeployBaseSepolia.s.sol \
+  --rpc-url "$BASE_SEPOLIA_RPC_URL" \
   --private-key "$PRIVATE_KEY" \
   --broadcast --verify \
   --etherscan-api-key "$BASESCAN_API_KEY"
+
+## Run the frontend locally against Base Sepolia
+
+After the deployment above, `frontend/.env` contains the registry and faucet
+addresses. Start Vite locally:
+
+```bash
+cd frontend
+npm run dev -- --host 127.0.0.1
+```
+
+Connect MetaMask to Base Sepolia (chain ID `84532`). The app uses the injected
+wallet, not wallets B–E or any other test-wallet selector. The deployment does
+not set `VITE_TEST_DRIVE=1`. After connecting, use the **Base Sepolia Faucet**
+widget to claim mock USDC, mAAPL, and mTSLA.

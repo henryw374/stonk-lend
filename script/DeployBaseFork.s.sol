@@ -6,7 +6,7 @@ import {stdJson} from "forge-std/StdJson.sol";
 import {AssetDiscoveryRegistry} from "../src/AssetDiscoveryRegistry.sol";
 import {StonkLend} from "../src/StonkLend.sol";
 import {StonkLendFactory} from "../src/StonkLendFactory.sol";
-import {MockPriceFeed} from "../test/MockPriceFeed.sol";
+import {MockPriceFeed} from "../src/sepolia/MockPriceFeed.sol";
 
 interface IPriceFeedSnapshot {
     function latestRoundData()

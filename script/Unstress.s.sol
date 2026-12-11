@@ -2,8 +2,8 @@
 pragma solidity ^0.8.20;
 
 import {Script, console} from "forge-std/Script.sol";
-import {MockStockToken} from "../test/MockStockToken.sol";
-import {MockPriceFeed} from "../test/MockPriceFeed.sol";
+import {MockStockToken} from "../src/sepolia/MockStockToken.sol";
+import {MockPriceFeed} from "../src/sepolia/MockPriceFeed.sol";
 
 /// @notice Undo script/Stress.s.sol: restore mAAPL to $250 and unpause
 /// transfers. Same env vars as Stress.s.sol (FEED, STOCK). Testnet only.

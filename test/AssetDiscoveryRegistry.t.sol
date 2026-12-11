@@ -3,9 +3,9 @@ pragma solidity ^0.8.20;
 
 import {Test} from "forge-std/Test.sol";
 import {AssetDiscoveryRegistry} from "../src/AssetDiscoveryRegistry.sol";
-import {MockPriceFeed} from "./MockPriceFeed.sol";
-import {MockStockToken} from "./MockStockToken.sol";
-import {MockUSDC} from "./MockUSDC.sol";
+import {MockPriceFeed} from "../src/sepolia/MockPriceFeed.sol";
+import {MockStockToken} from "../src/sepolia/MockStockToken.sol";
+import {MockUSDC} from "../src/sepolia/MockUSDC.sol";
 import {StonkLend} from "../src/StonkLend.sol";
 import {StonkLendFactory} from "../src/StonkLendFactory.sol";
 
